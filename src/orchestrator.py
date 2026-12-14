@@ -59,6 +59,18 @@ def _cached_retriever(name: str, knowledge_dir: str):
     return make_retriever(name, retrieval.load_chunks(knowledge_dir))
 
 
+def retrieve(brief: Brief, knowledge_dir: str = "knowledge", retriever: str | None = None,
+             k: int = 4):
+    """Retrieve evidence for a brief: (searcher, query, [(chunk, score)])."""
+    name = (retriever or os.environ.get("CD_RETRIEVER") or "tfidf").lower()
+    searcher = _cached_retriever(name, str(knowledge_dir))
+    platform = PLATFORM_QUERY_TERMS.get(brief.platform.lower(), brief.platform)
+    query = f"{brief.topic} {brief.audience} {platform}"
+    # Zero-score hits share no terms with the query; don't hand them to the
+    # planner as "evidence".
+    return searcher, query, [(c, s) for c, s in searcher.search(query, k=k) if s > 0]
+
+
 def run_pipeline(brief: Brief, knowledge_dir: str = "knowledge",
                  model: str | None = None,
                  client: LLMClient | None = None,
@@ -72,13 +84,7 @@ def run_pipeline(brief: Brief, knowledge_dir: str = "knowledge",
     client = MeteredClient(client)
 
     # 1. RAG: ground the planner in the knowledge base
-    name = (retriever or os.environ.get("CD_RETRIEVER") or "tfidf").lower()
-    searcher = _cached_retriever(name, str(knowledge_dir))
-    platform = PLATFORM_QUERY_TERMS.get(brief.platform.lower(), brief.platform)
-    query = f"{brief.topic} {brief.audience} {platform}"
-    # Zero-score hits share no terms with the query; don't hand them to the
-    # planner as "evidence".
-    retrieved = [(c, s) for c, s in searcher.search(query, k=4) if s > 0]
+    searcher, query, retrieved = retrieve(brief, knowledge_dir, retriever)
     tracer.log("retrieval", input={"query": query, "retriever": searcher.name},
                output=[(c.id, round(s, 4)) for c, s in retrieved])
     chunks = [c for c, _ in retrieved]

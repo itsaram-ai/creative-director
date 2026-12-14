@@ -24,11 +24,15 @@ jobs:
         run: pytest -q
       - name: Golden-set evals (offline, scripted model)
         run: python -m evals.run_evals --offline --report eval-report.json
+      - name: RL environment, best-of-n vs single-shot (offline, synthetic noise)
+        run: python -m rl.compare --offline --report rl-report.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: eval-report-offline
-          path: eval-report.json
+          path: |
+            eval-report.json
+            rl-report.json
 
   retrieval-ab:
     runs-on: ubuntu-latest

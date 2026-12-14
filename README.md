@@ -269,6 +269,40 @@ pairwise judge pick the same draft when the order is swapped?). See
 Running the offline set already found one bug: X briefs retrieved nothing,
 because the tokenizer drops words under 3 letters, so `x` never matched.
 
+## RL environment
+
+`rl/env.py` wraps the pipeline as a Gymnasium-style environment (the same
+`reset`/`step` signatures, no dependency). One episode is one golden brief:
+the observation is the brief, the retrieved evidence and the platform
+rules; the action is a plan plus a draft; the **reward is the share of
+deterministic verifiers passed** (`src/verifiers.py`, the same checks the
+eval harness uses), with a `binary` option for "every check passed". The
+critic's scores stay out of the reward: an unvalidated LLM judge as reward
+invites reward hacking. Malformed actions score 0 instead of crashing.
+
+`python -m rl.compare` compares single-shot with best-of-n (draw n
+samples, keep the one the verifiers score highest). Every n is scored on
+the same draws, with 95% bootstrap CIs over briefs and the unbiased pass@n
+estimate (Chen et al., 2021) alongside. Offline it uses a seeded stand-in
+model that injects the failures the verifiers catch (invented citations, a
+link in the body, too many hashtags, generic wording, obeying an injected
+instruction) at a 30% rate per fault:
+
+| n | Mean reward [95% CI] | Solve rate [95% CI] | pass@n |
+| --- | --- | --- | --- |
+| 1 | 0.83 [0.82, 0.84] | 0.28 [0.23, 0.33] | 0.32 |
+| 2 | 0.91 [0.90, 0.92] | 0.53 [0.47, 0.58] | 0.52 |
+| 4 | 0.96 [0.95, 0.97] | 0.77 [0.73, 0.81] | 0.76 |
+| 8 | 0.99 [0.98, 0.99] | 0.93 [0.90, 0.95] | 0.93 |
+
+These numbers describe the synthetic noise, not a real model. What they
+do show: the machinery works, and best-of-n tracks pass@n because the
+verifier is an exact selector. With an LLM judge as selector it would fall
+below pass@n, and that gap is the thing to measure on a real model
+(`python -m rl.compare --n 1 2 4 --limit 10` with a credential set).
+`--dump rollouts.jsonl` writes every scored sample, the raw material for
+rejection-sampling fine-tuning (keep the solved ones).
+
 ## Future work
 
 - Online loop: feed real engagement metrics back into planner context

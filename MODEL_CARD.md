@@ -38,6 +38,14 @@ labelling is done, treat judged checks as unvalidated.**
 | LLM10 Unbounded consumption | Revision loop capped at 2; JSON retries capped at 3; tokens and cost recorded per run | Mitigated, not load-tested |
 | LLM02, LLM03, LLM06 | No user data, no third-party model weights, no tools with side effects | Not applicable yet (revisit when tools are added) |
 
+## RL environment
+
+`rl/env.py` rewards drafts with the deterministic verifiers only. A policy
+optimised against that reward can still write dull or unhelpful posts that
+pass every rule: the reward measures rule compliance and grounding, not
+quality. Any training run on it should keep a held-out human or validated
+judge check on quality.
+
 ## Known risks and limits
 | Risk | Mitigation | Residual |
 | --- | --- | --- |
