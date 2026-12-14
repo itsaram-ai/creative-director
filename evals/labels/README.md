@@ -1,6 +1,7 @@
 # Human labels for judge agreement
 
-`python -m evals.judge_agreement export` writes `to_label.csv` here: one row
+`python -m evals.judge_agreement export` (works locally on your subscription
+after `claude login`) writes `to_label.csv` here: one row
 per golden brief (standard and hard), with the pipeline's draft.
 
 To label, copy it to `labels.csv` and, for each row, fill in:
@@ -19,8 +20,9 @@ result can be reproduced.
 
 ## Easier route: no local setup
 
-1. Add the `ANTHROPIC_API_KEY` repo secret (Settings, Secrets and variables,
-   Actions).
+1. Add a repo secret (Settings, Secrets and variables, Actions):
+   `CLAUDE_CODE_OAUTH_TOKEN`, the output of `claude setup-token`, to use your
+   Claude subscription; or `ANTHROPIC_API_KEY` for API billing.
 2. Actions tab, "Judge agreement", Run workflow, step `export`. Download the
    `to_label` artifact when it finishes.
 3. Open `evals/labels/label.html` in a browser (double-click the file), load

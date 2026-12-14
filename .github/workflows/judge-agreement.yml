@@ -1,6 +1,7 @@
 name: Judge agreement
 
-# Manual. Uses real model calls (needs the ANTHROPIC_API_KEY secret).
+# Manual. Uses real model calls. Needs one secret: CLAUDE_CODE_OAUTH_TOKEN
+# (your Claude subscription, from `claude setup-token`) or ANTHROPIC_API_KEY.
 #   export: runs the pipeline on the 24 standard + hard golden briefs and
 #           uploads to_label.csv as an artifact. Label it with
 #           evals/labels/label.html, then commit evals/labels/labels.csv.
@@ -19,6 +20,7 @@ jobs:
   run:
     runs-on: ubuntu-latest
     env:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@v4
@@ -27,10 +29,16 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements-dev.txt
-      - name: Check the API key secret is set
+      - name: Pick the model backend (subscription first)
         run: |
-          if [ -z "$ANTHROPIC_API_KEY" ]; then
-            echo "::error::Add the ANTHROPIC_API_KEY repository secret first (Settings > Secrets and variables > Actions)."
+          if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            npm install -g @anthropic-ai/claude-code
+            echo "CD_BACKEND=claude_cli" >> "$GITHUB_ENV"
+            echo "::notice::Using your Claude subscription (CLAUDE_CODE_OAUTH_TOKEN) via claude -p."
+          elif [ -n "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::Using the Anthropic API key (API billing)."
+          else
+            echo "::error::Add a repository secret first: CLAUDE_CODE_OAUTH_TOKEN (from 'claude setup-token', uses your subscription) or ANTHROPIC_API_KEY."
             exit 1
           fi
       - name: Export drafts to label

@@ -1,5 +1,8 @@
 # Deploying to AWS (ECS Express Mode)
 
+> Optional. The project is not deployed; nothing here is needed to run the
+> pipeline, the API locally, the evals or CI.
+
 **Why not App Runner:** App Runner is no longer open to new customers, and
 AWS recommends Amazon ECS Express Mode instead
 ([AWS notice](https://docs.aws.amazon.com/apprunner/latest/dg/apprunner-availability-change.html)).
@@ -32,6 +35,13 @@ are stored in GitHub.
 
 After that, each run of the workflow pushes a new image; update the service
 to the new image tag (or `latest`) to roll it out.
+
+## Why the deployed service needs an API key
+Evals and CI can run on your Claude subscription, but a public service
+can't: Anthropic's terms don't allow routing other people's requests through
+Pro/Max credentials. For a free demo, set `CD_BACKEND=scripted` on the
+service instead; it answers from the deterministic offline model and costs
+nothing.
 
 ## Before sharing the URL
 - The API has no authentication. Anyone with the URL can spend your

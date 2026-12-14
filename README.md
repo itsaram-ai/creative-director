@@ -74,11 +74,32 @@ source .venv/bin/activate
 
 python -m pip install -r requirements-dev.txt
 
-# Backend A (recommended): Anthropic API
-export ANTHROPIC_API_KEY=sk-ant-...
-
-# Backend B (no key needed): Claude Code logged in via `claude login`
+# That's it: with no credentials it runs on the scripted offline model
+# (canned output, with a warning). For real model calls, see below.
 ```
+
+### Real-model runs (optional)
+
+Nothing here is required: tests, offline evals and CI run without any
+credentials. To get real model output, pick one:
+
+- **Your Claude subscription, locally (no extra bill):** install Claude
+  Code, run `claude login` once, leave `ANTHROPIC_API_KEY` unset. Set
+  `CD_BACKEND=claude_cli` to force it even when a key is present.
+- **Your Claude subscription, in GitHub Actions:** run `claude setup-token`
+  and save the output as the repository secret `CLAUDE_CODE_OAUTH_TOKEN`.
+  The "Live evals" (weekly) and "Judge agreement" workflows then use it.
+- **An API key (billed per token):** `export ANTHROPIC_API_KEY=sk-ant-...`,
+  or the same name as a repository secret.
+
+| Where | Credential | Why |
+|---|---|---|
+| Your machine (CLI, evals, labelling export) | Claude subscription via `claude login` | Your own use of Claude Code, allowed on Pro/Max |
+| GitHub Actions (live evals, judge agreement) | `CLAUDE_CODE_OAUTH_TOKEN` secret from `claude setup-token` | Same, in your own CI; draws on the plan's monthly Agent SDK credit |
+| Deployed API anyone can call (not deployed today) | `ANTHROPIC_API_KEY` | Anthropic doesn't allow serving other people's requests from subscription credentials |
+
+The subscription backend runs plain completions, so the optional tool-use
+mode (`CD_AGENT_TOOLS=1`) needs the API key.
 
 ## Usage
 
@@ -181,7 +202,12 @@ claude mcp add creative-director -- python -m src.mcp_server
 
 ## Deploy
 
-`deploy/aws/README.md` covers AWS: a manual GitHub Actions workflow builds,
+**Status: deployable, not deployed.** There is no public instance. The
+service runs locally (`uvicorn` or `docker run`), and CI builds the image
+and smoke-tests the running container on every push, so the container
+path is checked even without a live endpoint.
+
+If you do want it live, `deploy/aws/README.md` covers AWS (untested end to end): a manual GitHub Actions workflow builds,
 smoke-tests and pushes the image to ECR using OIDC (no stored AWS keys),
 and an Amazon ECS Express Mode service runs it behind HTTPS. Read the
 "Before sharing the URL" section first: the API has no auth yet.
@@ -191,9 +217,10 @@ and an Amazon ECS Express Mode service runs it behind HTTPS. Read the
 Every push and pull request runs, in GitHub Actions: `ruff`, the unit and
 offline pipeline tests, the golden-set evals against the scripted model,
 and a Docker build plus a smoke test of the running container. A separate
-nightly workflow runs the golden set against the real model when the
-`ANTHROPIC_API_KEY` repository secret is set, and uploads the report and
-traces as artifacts.
+weekly workflow runs the golden set against the real model, on your Claude
+subscription when the `CLAUDE_CODE_OAUTH_TOKEN` secret is set (or an
+`ANTHROPIC_API_KEY` otherwise), and uploads the report and traces as
+artifacts.
 
 ## Sample output
 
@@ -265,6 +292,12 @@ weighted kappa (each 1-5 dimension), a verbosity-bias probe (does padding
 the body with filler change the score?) and a position-bias probe (does a
 pairwise judge pick the same draft when the order is swapped?). See
 `evals/labels/README.md` and `MODEL_CARD.md`.
+
+**Status of the numbers.** Every eval result in this repo so far comes
+from the scripted stand-in model (`--offline`), which checks the harness,
+pipeline plumbing and deterministic rules, not model quality. No real-model
+run or human-labelled judge kappa has been published yet; the commands
+above produce them once a credential is set (see "Real-model runs").
 
 Running the offline set already found one bug: X briefs retrieved nothing,
 because the tokenizer drops words under 3 letters, so `x` never matched.

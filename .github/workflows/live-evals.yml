@@ -1,16 +1,20 @@
 name: Live evals
 
-# Real model calls, so it costs tokens: nightly and on demand only.
-# Needs the ANTHROPIC_API_KEY repository secret; skips cleanly without it.
+# Real model calls: weekly (Monday 03:00 UTC) and on demand.
+# Uses CLAUDE_CODE_OAUTH_TOKEN (your Claude subscription, via claude -p) if set,
+# otherwise ANTHROPIC_API_KEY. Skips cleanly when neither secret exists.
+# Subscription runs draw on the plan's monthly Agent SDK credit, so this is
+# weekly rather than nightly to leave room for the rest of the month.
 on:
   schedule:
-    - cron: "0 3 * * *"
+    - cron: "0 3 * * 1"
   workflow_dispatch:
 
 jobs:
   evals:
     runs-on: ubuntu-latest
     env:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@v4
@@ -19,14 +23,26 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements-dev.txt
+      - name: Pick the model backend (subscription first)
+        id: backend
+        run: |
+          if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            npm install -g @anthropic-ai/claude-code
+            echo "CD_BACKEND=claude_cli" >> "$GITHUB_ENV"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Using your Claude subscription (CLAUDE_CODE_OAUTH_TOKEN) via claude -p."
+          elif [ -n "$ANTHROPIC_API_KEY" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Using the Anthropic API key (API billing)."
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret; live evals skipped."
+          fi
       - name: Golden-set evals (live)
-        if: env.ANTHROPIC_API_KEY != ''
+        if: steps.backend.outputs.ready == 'true'
         run: python -m evals.run_evals --report eval-report.json
-      - name: No API key configured
-        if: env.ANTHROPIC_API_KEY == ''
-        run: echo "::notice::ANTHROPIC_API_KEY secret not set; live evals skipped."
       - uses: actions/upload-artifact@v4
-        if: always() && env.ANTHROPIC_API_KEY != ''
+        if: always() && steps.backend.outputs.ready == 'true'
         with:
           name: eval-report-live
           path: |
