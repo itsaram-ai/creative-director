@@ -6,4 +6,3 @@ __pycache__/
 traces/
 .env
 .env.*
-BUILD_GUIDE.md

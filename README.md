@@ -127,7 +127,7 @@ The full run also writes a JSONL decision trace to `traces/<trace_id>.jsonl`.
 ## Evals
 
 ```bash
-python -m pytest evals/test_retrieval.py -v  # retrieval unit tests
+python -m pytest -v                          # unit + offline pipeline tests (no API key)
 python -m evals.run_evals                  # full-pipeline golden-set evals
 ```
 
@@ -136,7 +136,11 @@ platform constraints (e.g. hashtag limits), evidence citation,
 critic groundedness, platform voice, and a minimum rubric score —
 run after every prompt or model change to catch regressions.
 
-Current golden-set result: **18/18 checks passing**.
+Current golden-set result: **18/18 checks passing**, which is 3 golden
+briefs × 6 checks each. That is a small set: it catches regressions, it
+does not measure quality. Note also that `critic_groundedness` reads the
+critic's own score, so it tests that the critic and writer agree, not that
+the draft is grounded. Both limits are addressed in the v2 eval work.
 
 ## Future work
 
