@@ -3,7 +3,10 @@
 Backend selection (automatic):
   1. If ANTHROPIC_API_KEY is set  -> Anthropic Python SDK (recommended)
   2. Otherwise                    -> Claude Code headless mode (`claude -p`),
-                                     billed to your Claude subscription.
+                                     billed to your Claude subscription
+                                     (`claude login`, or CLAUDE_CODE_OAUTH_TOKEN
+                                     in CI). Set CD_BACKEND=claude_cli to force
+                                     it even when a key is present.
 
 Every call returns plain text. Structured-output parsing/validation happens
 one layer up (see agents.py) so the client stays dumb and swappable.
@@ -15,6 +18,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass
 
@@ -36,7 +40,13 @@ class LLMClient:
     def __init__(self, model: str = DEFAULT_MODEL):
         self.model = model
         self.api_key = os.environ.get("ANTHROPIC_API_KEY")
-        if self.api_key:
+        forced = os.environ.get("CD_BACKEND", "").lower()
+        if forced == "claude_cli":
+            if not shutil.which("claude"):
+                raise RuntimeError("CD_BACKEND=claude_cli but the `claude` CLI is not installed.")
+            self.backend = "claude_cli"
+            self._client = None
+        elif self.api_key:
             self.backend = "anthropic_sdk"
             from anthropic import Anthropic  # imported lazily on purpose
 
@@ -103,32 +113,57 @@ class LLMClient:
     def _complete_cli(self, system: str, user: str) -> tuple[str, int, int]:
         """Shell out to `claude -p` (Claude Code headless mode).
 
-        Uses subscription billing - no API key needed. We ask for JSON
-        envelope output and pull the `result` field, falling back to raw
-        stdout if the envelope shape ever changes.
+        Bills your Claude subscription instead of an API key: locally after
+        `claude login`, in CI via the CLAUDE_CODE_OAUTH_TOKEN secret from
+        `claude setup-token`. Since June 2026 this programmatic use draws on
+        the plan's monthly Agent SDK credit, not the chat/interactive limits.
+
+        Run it as a plain completion: our system prompt replaces Claude
+        Code's, built-in tools and MCP servers are off, one turn, no saved
+        session, and a scratch working directory so no CLAUDE.md is read.
+        The user message goes in on stdin (no argv length limit).
         """
-        prompt = f"{system}\n\n---\n\n{user}"
         cmd = [
-            "claude", "-p", prompt,
+            "claude", "-p",
             "--output-format", "json",
             "--model", self.model,
+            "--system-prompt", system,
+            "--tools", "",
+            "--strict-mcp-config",
+            "--max-turns", "1",
+            "--no-session-persistence",
         ]
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=180,
-            check=True,
-        )
-        try:
-            envelope = json.loads(proc.stdout)
-        except json.JSONDecodeError:
-            return proc.stdout.strip(), 0, 0
-        usage = envelope.get("usage") or {}
-        return (envelope.get("result", proc.stdout),
-                int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)))
+        with tempfile.TemporaryDirectory(prefix="cd-claude-") as scratch:
+            proc = subprocess.run(
+                cmd,
+                input=user,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300,
+                cwd=scratch,
+            )
+        return parse_cli_envelope(proc.returncode, proc.stdout, proc.stderr)
+
+
+def parse_cli_envelope(returncode: int, stdout: str, stderr: str) -> tuple[str, int, int]:
+    """Turn `claude -p --output-format json` output into (text, in, out).
+    Raises on a failed run or an error envelope so the retry loop sees it."""
+    try:
+        envelope = json.loads(stdout)
+    except json.JSONDecodeError:
+        if returncode != 0:
+            raise RuntimeError(f"claude -p exited {returncode}: {stderr.strip()[:500]}") from None
+        return stdout.strip(), 0, 0
+    if returncode != 0 or envelope.get("is_error"):
+        detail = envelope.get("result") or envelope.get("subtype") or stderr.strip()
+        raise RuntimeError(f"claude -p failed: {str(detail)[:500]}")
+    usage = envelope.get("usage") or {}
+    tokens_in = (int(usage.get("input_tokens", 0))
+                 + int(usage.get("cache_read_input_tokens", 0))
+                 + int(usage.get("cache_creation_input_tokens", 0)))
+    return envelope.get("result", ""), tokens_in, int(usage.get("output_tokens", 0))
 
 
 def run_tool_loop(create, user: str, toolbox, max_turns: int = 6) -> tuple[str, int, int]:

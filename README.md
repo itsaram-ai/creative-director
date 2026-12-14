@@ -74,11 +74,24 @@ source .venv/bin/activate
 
 python -m pip install -r requirements-dev.txt
 
-# Backend A (recommended): Anthropic API
-export ANTHROPIC_API_KEY=sk-ant-...
+# Backend A (no extra bill): your Claude subscription through Claude Code.
+# Install Claude Code, run `claude login` once, and leave ANTHROPIC_API_KEY unset.
+# (Set CD_BACKEND=claude_cli to force it even when a key is present.)
 
-# Backend B (no key needed): Claude Code logged in via `claude login`
+# Backend B: Anthropic API key, billed per token
+export ANTHROPIC_API_KEY=sk-ant-...
 ```
+
+### Which credential to use where
+
+| Where | Credential | Why |
+|---|---|---|
+| Your machine (CLI, evals, labelling export) | Claude subscription via `claude login` | Your own use of Claude Code, allowed on Pro/Max |
+| GitHub Actions (live evals, judge agreement) | `CLAUDE_CODE_OAUTH_TOKEN` secret from `claude setup-token` | Same, in your own CI; draws on the plan's monthly Agent SDK credit |
+| Deployed API anyone can call | `ANTHROPIC_API_KEY` | Anthropic doesn't allow serving other people's requests from subscription credentials |
+
+The subscription backend runs plain completions, so the optional tool-use
+mode (`CD_AGENT_TOOLS=1`) needs the API key.
 
 ## Usage
 
@@ -191,9 +204,10 @@ and an Amazon ECS Express Mode service runs it behind HTTPS. Read the
 Every push and pull request runs, in GitHub Actions: `ruff`, the unit and
 offline pipeline tests, the golden-set evals against the scripted model,
 and a Docker build plus a smoke test of the running container. A separate
-nightly workflow runs the golden set against the real model when the
-`ANTHROPIC_API_KEY` repository secret is set, and uploads the report and
-traces as artifacts.
+weekly workflow runs the golden set against the real model, on your Claude
+subscription when the `CLAUDE_CODE_OAUTH_TOKEN` secret is set (or an
+`ANTHROPIC_API_KEY` otherwise), and uploads the report and traces as
+artifacts.
 
 ## Sample output
 
