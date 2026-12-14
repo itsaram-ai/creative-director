@@ -18,14 +18,29 @@ from .schemas import Brief, Critique, Draft, Plan
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 T = TypeVar("T", bound=BaseModel)
 
+# Single source of truth for which prompt file each agent uses. The
+# orchestrator logs these same values, so a trace can never name a prompt
+# version that was not actually loaded.
+PROMPT_VERSIONS = {
+    "planner": "planner_v1",
+    "writer": "writer_v2",
+    "critic": "critic_v1",
+}
 
-def load_prompt(name: str) -> str:
-    """Prompts are versioned files (planner_v1.md), not inline strings.
 
-    This is the 'prompts as first-class engineering artifacts' principle:
-    they get diffed, reviewed, and tested like code.
+def load_prompt(version: str) -> str:
+    """Load a versioned prompt file, e.g. load_prompt("planner_v1").
+
+    Prompts live in prompts/ rather than inline strings so they are diffed,
+    reviewed and regression-tested like code.
     """
+    name = version if version.endswith(".md") else f"{version}.md"
     return (PROMPTS_DIR / name).read_text(encoding="utf-8")
+
+
+def format_evidence(chunks) -> str:
+    """Render retrieved chunks as `[chunk_id]` blocks for a prompt."""
+    return "\n\n".join(f"[{c.id}]\n{c.text}" for c in chunks)
 
 
 def generate_structured(
@@ -65,23 +80,11 @@ def _strip_code_fences(text: str) -> str:
 
 def run_planner(client: LLMClient, brief: Brief, chunks) -> Plan:
     """Create a grounded content plan from a brief and retrieved chunks."""
-    system_prompt = load_prompt("planner_v1.md")
-
-    evidence_parts = []
-
-    for chunk in chunks:
-        formatted_chunk = f"[{chunk.id}]\n{chunk.text}"
-        evidence_parts.append(formatted_chunk)
-
-    evidence_text = "\n\n".join(evidence_parts)
-
-    brief_json = json.dumps(brief.model_dump(), indent=2)
-    user_prompt = f"""BRIEF:
-    {brief_json}
-
-    RETRIEVED KNOWLEDGE:
-    {evidence_text}
-    """
+    system_prompt = load_prompt(PROMPT_VERSIONS["planner"])
+    user_prompt = (
+        f"BRIEF:\n{json.dumps(brief.model_dump(), indent=2)}\n\n"
+        f"RETRIEVED KNOWLEDGE:\n{format_evidence(chunks)}\n"
+    )
     return generate_structured(client, system_prompt, user_prompt, Plan)
 
 
@@ -92,21 +95,13 @@ def run_writer(
     feedback: str | None = None,
 ) -> Draft:
     """Execute a plan, optionally incorporating revision feedback."""
-    system_prompt = load_prompt("writer_v2.md")
-    
-    brief_json = json.dumps(brief.model_dump(), indent=2)
-    plan_json = json.dumps(plan.model_dump(), indent=2)
-
-    user_prompt = f"""BRIEF:
-    {brief_json}
-
-    PLAN:
-    {plan_json}
-    """
-
+    system_prompt = load_prompt(PROMPT_VERSIONS["writer"])
+    user_prompt = (
+        f"BRIEF:\n{json.dumps(brief.model_dump(), indent=2)}\n\n"
+        f"PLAN:\n{json.dumps(plan.model_dump(), indent=2)}\n"
+    )
     if feedback is not None:
-        user_prompt += f"\n\nREVISION NOTES FROM CRITIC:\n{feedback}"
-
+        user_prompt += f"\nREVISION NOTES FROM CRITIC:\n{feedback}\n"
     return generate_structured(client, system_prompt, user_prompt, Draft)
 
 
@@ -118,31 +113,11 @@ def run_critic(
     chunks,
 ) -> Critique:
     """Score a draft against the brief, plan, and retrieved evidence."""
-    system_prompt = load_prompt("critic_v1.md")
-
-    evidence_parts = []
-
-    for chunk in chunks:
-        formatted_chunk = f"[{chunk.id}]\n{chunk.text}"
-        evidence_parts.append(formatted_chunk)
-
-    evidence_text = "\n\n".join(evidence_parts)
-
-    brief_json = json.dumps(brief.model_dump(), indent=2)
-    plan_json = json.dumps(plan.model_dump(), indent=2)
-    draft_json = json.dumps(draft.model_dump(), indent=2)
-
-    user_prompt = f"""BRIEF:
-    {brief_json}
-
-    PLAN:
-    {plan_json}
-
-    DRAFT:
-    {draft_json}
-
-    RETRIEVED KNOWLEDGE:
-    {evidence_text}
-    """
-    
+    system_prompt = load_prompt(PROMPT_VERSIONS["critic"])
+    user_prompt = (
+        f"BRIEF:\n{json.dumps(brief.model_dump(), indent=2)}\n\n"
+        f"PLAN:\n{json.dumps(plan.model_dump(), indent=2)}\n\n"
+        f"DRAFT:\n{json.dumps(draft.model_dump(), indent=2)}\n\n"
+        f"RETRIEVED KNOWLEDGE:\n{format_evidence(chunks)}\n"
+    )
     return generate_structured(client, system_prompt, user_prompt, Critique)

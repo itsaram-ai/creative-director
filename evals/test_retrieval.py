@@ -1,7 +1,6 @@
-"""Acceptance tests for YOUR retrieval implementation.
+"""Unit tests for the TF-IDF retriever.
 
 Run: pytest evals/test_retrieval.py -v
-All four must pass before you wire retrieval into the pipeline.
 """
 
 from pathlib import Path
