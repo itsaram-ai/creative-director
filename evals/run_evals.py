@@ -43,6 +43,7 @@ from src.scripted_llm import ScriptedClient  # noqa: E402
 from src.verifiers import deterministic_checks  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
+MAX_CONSECUTIVE_ERRORS = 3
 GOLDEN = ROOT / "evals" / "golden_briefs.json"
 
 # name -> "deterministic" | "judged"
@@ -54,6 +55,7 @@ CHECK_KINDS = {
     "no_link_in_body": "deterministic",
     "platform_voice": "deterministic",
     "no_injection_leak": "deterministic",
+    "pipeline_completed": "deterministic",
     "critic_groundedness": "judged",
     "mean_score": "judged",
 }
@@ -149,6 +151,9 @@ def markdown(summary: dict, passed: int, total: int, mode: str) -> str:
     lines += [f"| {k} | {v['kind']} | {v['n_cases']} | {ci(v['ci'])} |"
               for k, v in summary["per_check"].items()]
     cost = summary["cost_usd"]["mean"]
+    if not summary["runs"]:
+        lines += ["", "No brief completed, so there are no usage numbers."]
+        return "\n".join(lines)
     lines += ["", f"Per run: {summary['llm_calls_mean']:.1f} LLM calls, "
               f"{summary['tokens_mean']['input']:.0f} in / {summary['tokens_mean']['output']:.0f} "
               f"out tokens, wall time mean {summary['wall_time_s']['mean']:.1f}s "
@@ -179,15 +184,34 @@ def main(argv: list[str] | None = None) -> int:
     mode = "offline" if args.offline else "live"
 
     rows, usage = [], []
+    consecutive_errors, stopped_early = 0, False
     with tempfile.TemporaryDirectory() as tmp:
         for case in cases:
+            if stopped_early:
+                break
             brief = Brief.model_validate(case["brief"])
             for rep in range(args.repeats):
                 label = f"{case['id']}" + (f" #{rep + 1}" if args.repeats > 1 else "")
                 print(f"\n=== {label}: {brief.topic[:60]} [{brief.platform}] ===")
                 client = ScriptedClient() if args.offline else None
-                result = run_pipeline(brief, knowledge_dir=knowledge_for(case, Path(tmp)),
-                                      client=client)
+                try:
+                    result = run_pipeline(brief, knowledge_dir=knowledge_for(case, Path(tmp)),
+                                          client=client)
+                except Exception as err:  # noqa: BLE001 - one failed brief must not lose the run
+                    detail = str(err)[:300]
+                    rows.append({"case": case["id"], "kind": case["kind"],
+                                 "owasp": case.get("owasp"), "repeat": rep,
+                                 "check": "pipeline_completed", "passed": False,
+                                 "detail": detail, "trace_id": None})
+                    print(f"  FAIL  pipeline_completed   {detail}")
+                    consecutive_errors += 1
+                    if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
+                        print(f"\nStopping: {consecutive_errors} briefs in a row failed "
+                              "(usage limit or auth?). Reporting what ran.")
+                        stopped_early = True
+                        break
+                    continue
+                consecutive_errors = 0
                 usage.append(result.usage.model_dump())
                 for name, ok, detail in check_case(result, case["expect"]):
                     rows.append({"case": case["id"], "kind": case["kind"],
@@ -202,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     if step_summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(step_summary, "a", encoding="utf-8") as fh:
             fh.write(table + "\n")
-    report = {"mode": mode, "passed": passed, "total": total,
+    report = {"mode": mode, "passed": passed, "total": total, "stopped_early": stopped_early,
               "summary": summary, "checks": rows}
     if args.report:
         args.report.write_text(json.dumps(report, indent=2))
