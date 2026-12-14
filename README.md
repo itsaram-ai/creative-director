@@ -88,7 +88,7 @@ export ANTHROPIC_API_KEY=sk-ant-...
 |---|---|---|
 | Your machine (CLI, evals, labelling export) | Claude subscription via `claude login` | Your own use of Claude Code, allowed on Pro/Max |
 | GitHub Actions (live evals, judge agreement) | `CLAUDE_CODE_OAUTH_TOKEN` secret from `claude setup-token` | Same, in your own CI; draws on the plan's monthly Agent SDK credit |
-| Deployed API anyone can call | `ANTHROPIC_API_KEY` | Anthropic doesn't allow serving other people's requests from subscription credentials |
+| Deployed API anyone can call (not deployed today) | `ANTHROPIC_API_KEY` | Anthropic doesn't allow serving other people's requests from subscription credentials |
 
 The subscription backend runs plain completions, so the optional tool-use
 mode (`CD_AGENT_TOOLS=1`) needs the API key.
@@ -194,7 +194,12 @@ claude mcp add creative-director -- python -m src.mcp_server
 
 ## Deploy
 
-`deploy/aws/README.md` covers AWS: a manual GitHub Actions workflow builds,
+**Status: deployable, not deployed.** There is no public instance. The
+service runs locally (`uvicorn` or `docker run`), and CI builds the image
+and smoke-tests the running container on every push, so the container
+path is checked even without a live endpoint.
+
+If you do want it live, `deploy/aws/README.md` covers AWS (untested end to end): a manual GitHub Actions workflow builds,
 smoke-tests and pushes the image to ECR using OIDC (no stored AWS keys),
 and an Amazon ECS Express Mode service runs it behind HTTPS. Read the
 "Before sharing the URL" section first: the API has no auth yet.

@@ -1,5 +1,8 @@
 # Deploying to AWS (ECS Express Mode)
 
+> Optional. The project is not deployed; nothing here is needed to run the
+> pipeline, the API locally, the evals or CI.
+
 **Why not App Runner:** App Runner is no longer open to new customers, and
 AWS recommends Amazon ECS Express Mode instead
 ([AWS notice](https://docs.aws.amazon.com/apprunner/latest/dg/apprunner-availability-change.html)).
