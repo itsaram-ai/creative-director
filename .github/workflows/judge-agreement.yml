@@ -1,0 +1,62 @@
+name: Judge agreement
+
+# Manual. Uses real model calls (needs the ANTHROPIC_API_KEY secret).
+#   export: runs the pipeline on the 24 standard + hard golden briefs and
+#           uploads to_label.csv as an artifact. Label it with
+#           evals/labels/label.html, then commit evals/labels/labels.csv.
+#   score:  re-scores your labelled drafts with the critic and reports
+#           kappa plus the verbosity and position-bias probes.
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "export or score"
+        type: choice
+        options: [export, score]
+        default: export
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Check the API key secret is set
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Add the ANTHROPIC_API_KEY repository secret first (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+      - name: Export drafts to label
+        if: inputs.step == 'export'
+        run: python -m evals.judge_agreement export --out to_label.csv
+      - uses: actions/upload-artifact@v4
+        if: inputs.step == 'export'
+        with:
+          name: to_label
+          path: to_label.csv
+      - name: Score agreement
+        if: inputs.step == 'score'
+        run: |
+          python -m evals.judge_agreement score --labels evals/labels/labels.csv --report agreement.json
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r = json.load(open("agreement.json"))
+          print(f"### Judge agreement ({r['n']} labelled drafts)\n")
+          print(f"- Verdict agreement: {r['verdict_agreement']:.0%}, Cohen's kappa {r['verdict_kappa']:.2f}")
+          for d, k in r["dimension_weighted_kappa"].items():
+              print(f"- {d}: weighted kappa {k:.2f}")
+          print(f"- Verbosity bias (score change from filler): {r['verbosity_bias_mean_delta']:+.2f}")
+          print(f"- Position consistency: {r['position_consistency']:.0%}, pairwise accuracy {r['pairwise_accuracy']:.0%}")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: inputs.step == 'score'
+        with:
+          name: agreement
+          path: agreement.json
