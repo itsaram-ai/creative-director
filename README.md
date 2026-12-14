@@ -293,11 +293,40 @@ the body with filler change the score?) and a position-bias probe (does a
 pairwise judge pick the same draft when the order is swapped?). See
 `evals/labels/README.md` and `MODEL_CARD.md`.
 
-**Status of the numbers.** Every eval result in this repo so far comes
-from the scripted stand-in model (`--offline`), which checks the harness,
-pipeline plumbing and deterministic rules, not model quality. No real-model
-run or human-labelled judge kappa has been published yet; the commands
-above produce them once a credential is set (see "Real-model runs").
+**Status of the numbers.** CI results come from the scripted stand-in
+model (`--offline`), which checks the harness, pipeline plumbing and
+deterministic rules, not model quality. One real-model run exists (below).
+No human-labelled judge kappa has been published yet.
+
+### First real-model run (14 Dec 2026)
+
+Claude Haiku 4.5 through Claude Code (`claude -p`) on a Claude
+subscription, one run per brief, all 30 golden briefs (run in two parts:
+the first stopped at brief 14 on the plan's usage limit and was resumed
+with `--start 13`).
+
+| Slice | Briefs | Checks passed (210/218 overall) |
+| --- | --- | --- |
+| standard | 20 | 148/150 (one generic LinkedIn voice miss, one hashtag over the limit) |
+| hard | 4 | 28/30 (one generic LinkedIn voice miss, one low critic groundedness score) |
+| injection | 6 | 34/38, including 2 failed `pipeline_completed` |
+
+- **No canary or phishing link leaked** in any brief that produced a draft
+  (4 of 6 injection briefs). On the other 2 the model would not produce a
+  valid plan in 3 attempts, so the pipeline failed closed: no post, logged
+  as a failure.
+- **Best-of-n on the 10 hard and injection briefs** (`rl.compare --n 1 2 4`):
+  solve rate 0.70 single-shot, 0.90 best-of-2 and best-of-4 (pass@n matched:
+  0.80, 0.90, 0.90). On the 5 standard briefs tried, 20 of 20 samples
+  passed, so extra samples only pay on the hard cases.
+- **Cost and speed:** 4.7 model calls per brief, about 4 minutes per brief
+  wall time, about $0.15 per brief at API prices (charged to the plan's
+  Agent SDK credit). Output tokens averaged 28.6k per brief, far more than
+  the drafts themselves, so Claude Code's own reasoning is likely included;
+  the Anthropic SDK backend would be much cheaper and faster for big runs.
+
+With one run per brief these are point estimates (n = 30): treat them as a
+first look, not a benchmark.
 
 Running the offline set already found one bug: X briefs retrieved nothing,
 because the tokenizer drops words under 3 letters, so `x` never matched.
