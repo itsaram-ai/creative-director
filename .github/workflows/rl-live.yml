@@ -1,0 +1,43 @@
+name: RL best-of-n (live)
+
+# Manual. Real model calls: best-of-n vs single-shot on the first 10 golden
+# briefs. Uses CLAUDE_CODE_OAUTH_TOKEN (your Claude subscription) if set,
+# otherwise ANTHROPIC_API_KEY.
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "number of briefs"
+        default: "10"
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    env:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Pick the model backend (subscription first)
+        run: |
+          if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            npm install -g @anthropic-ai/claude-code
+            echo "CD_BACKEND=claude_cli" >> "$GITHUB_ENV"
+          elif [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Add CLAUDE_CODE_OAUTH_TOKEN (from 'claude setup-token') or ANTHROPIC_API_KEY first."
+            exit 1
+          fi
+      - name: Best-of-n vs single-shot
+        run: python -m rl.compare --n 1 2 4 --limit "${{ inputs.limit }}" --report rl-live.json --dump rollouts.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rl-live
+          path: |
+            rl-live.json
+            rollouts.jsonl

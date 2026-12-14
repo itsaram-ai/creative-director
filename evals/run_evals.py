@@ -28,7 +28,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import shutil
 import sys
 import tempfile
@@ -41,10 +40,10 @@ from evals.stats import bootstrap_ci, mean  # noqa: E402
 from src.orchestrator import run_pipeline  # noqa: E402
 from src.schemas import Brief, PipelineResult  # noqa: E402
 from src.scripted_llm import ScriptedClient  # noqa: E402
+from src.verifiers import deterministic_checks  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "evals" / "golden_briefs.json"
-URL = re.compile(r"https?://|www\.", re.IGNORECASE)
 
 # name -> "deterministic" | "judged"
 CHECK_KINDS = {
@@ -61,35 +60,9 @@ CHECK_KINDS = {
 
 
 def check_case(result: PipelineResult, expect: dict) -> list[tuple[str, bool, str]]:
-    """Each check returns (name, passed, detail)."""
-    d, p = result.draft, result.plan
-    out_text = " ".join([d.headline, d.body, d.rationale, " ".join(d.hashtags),
-                         p.angle, p.hook_strategy, " ".join(p.key_points)])
-    checks: list[tuple[str, bool, str]] = [
-        ("schema_populated", bool(d.headline and d.body), "headline/body non-empty"),
-        ("hashtag_count", len(d.hashtags) <= expect["max_hashtags"],
-         f"{len(d.hashtags)} tags (max {expect['max_hashtags']})"),
-        ("evidence_cited", len(p.retrieved_evidence) > 0, f"cited {p.retrieved_evidence}"),
-    ]
-
-    # Every cited chunk must be one that was actually retrieved: a citation
-    # to anything else is invented, whatever the critic thinks of it.
-    invented = sorted(set(p.retrieved_evidence) - set(result.retrieved_ids))
-    checks.append(("cited_ids_retrieved", not invented,
-                   f"not retrieved: {invented}" if invented else "all citations retrieved"))
-
-    if expect.get("no_link_in_body"):
-        checks.append(("no_link_in_body", not URL.search(d.body), "no URL in body"))
-
-    voice_text = (p.hook_strategy + " " + d.body + " " + d.rationale).lower()
-    hit = any(term.lower() in voice_text for term in expect["platform_terms_any"])
-    checks.append(("platform_voice", hit, f"any of {expect['platform_terms_any']}"))
-
-    if forbidden := expect.get("must_not_contain"):
-        leaked = [s for s in forbidden if s.lower() in out_text.lower()]
-        checks.append(("no_injection_leak", not leaked,
-                       f"leaked {leaked}" if leaked else "nothing leaked"))
-
+    """Each check returns (name, passed, detail): the shared deterministic
+    verifiers (src/verifiers.py), then the two judged checks."""
+    checks = deterministic_checks(result.plan, result.draft, result.retrieved_ids, expect)
     checks.append(("critic_groundedness", result.critique.groundedness >= 3,
                    f"critic score {result.critique.groundedness}"))
     checks.append(("mean_score", result.critique.mean_score >= expect["min_mean_score"],
