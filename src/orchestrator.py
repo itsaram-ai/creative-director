@@ -18,6 +18,7 @@ from .llm_client import LLMClient, make_client
 from .pricing import cost_usd
 from .retrievers import make_retriever
 from .schemas import Brief, PipelineResult, Usage
+from .tools import ToolBox
 from .tracing import Tracer
 
 MAX_REVISIONS = 2
@@ -36,7 +37,15 @@ class MeteredClient:
         self.usage = Usage()
 
     def complete(self, system: str, user: str):
-        response = self.inner.complete(system, user)
+        return self._count(self.inner.complete(system, user))
+
+    def __getattr__(self, name):
+        # Expose complete_with_tools only if the wrapped client has it.
+        if name == "complete_with_tools" and hasattr(self.inner, name):
+            return lambda *a, **kw: self._count(self.inner.complete_with_tools(*a, **kw))
+        raise AttributeError(name)
+
+    def _count(self, response):
         self.usage.llm_calls += 1
         self.usage.input_tokens += response.input_tokens
         self.usage.output_tokens += response.output_tokens
@@ -74,8 +83,16 @@ def run_pipeline(brief: Brief, knowledge_dir: str = "knowledge",
                output=[(c.id, round(s, 4)) for c, s in retrieved])
     chunks = [c for c, _ in retrieved]
 
+    # Optional agentic mode: the planner can search for more evidence and the
+    # writer can check its draft against platform rules (Anthropic SDK only).
+    use_tools = os.environ.get("CD_AGENT_TOOLS", "").lower() in ("1", "true", "yes")
+    toolbox = ToolBox(searcher.search) if use_tools else None
+    if toolbox:
+        toolbox.seen_chunk_ids = [c.id for c in chunks]
+        toolbox.seen_chunks = {c.id: c for c in chunks}
+
     # 2. Planner decides WHAT to make
-    plan = run_planner(client, brief, chunks)
+    plan = run_planner(client, brief, chunks, toolbox=toolbox)
     tracer.log("planner", input=brief.model_dump(), output=plan.model_dump(),
                prompt_version=PROMPT_VERSIONS["planner"])
 
@@ -83,11 +100,12 @@ def run_pipeline(brief: Brief, knowledge_dir: str = "knowledge",
     feedback = None
     revisions = 0
     while True:
-        draft = run_writer(client, brief, plan, feedback=feedback)
+        draft = run_writer(client, brief, plan, feedback=feedback, toolbox=toolbox)
         tracer.log("writer", input={"feedback": feedback},
                    output=draft.model_dump(), prompt_version=PROMPT_VERSIONS["writer"])
 
-        critique = run_critic(client, brief, plan, draft, chunks)
+        evidence = list(toolbox.seen_chunks.values()) if toolbox else chunks
+        critique = run_critic(client, brief, plan, draft, evidence)
         tracer.log("critic", input=draft.headline,
                    output=critique.model_dump(), prompt_version=PROMPT_VERSIONS["critic"])
 
@@ -96,13 +114,17 @@ def run_pipeline(brief: Brief, knowledge_dir: str = "knowledge",
         feedback = critique.feedback
         revisions += 1
 
+    if toolbox:
+        tracer.log("tools", input=None, output=toolbox.calls)
     usage = client.usage
     usage.wall_time_s = time.perf_counter() - started
     usage.cost_usd = cost_usd(client.model, usage.input_tokens, usage.output_tokens)
     result = PipelineResult(brief=brief, plan=plan, draft=draft,
                             critique=critique, revisions=revisions,
                             trace_id=trace_id,
-                            retrieved_ids=[c.id for c in chunks], usage=usage)
+                            retrieved_ids=(toolbox.seen_chunk_ids if toolbox
+                                           else [c.id for c in chunks]),
+                            usage=usage)
     tracer.log("pipeline_done", input=None,
                output={"revisions": revisions,
                        "mean_score": critique.mean_score,
