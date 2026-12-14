@@ -108,6 +108,36 @@ docker run -p 8000:8000 -e ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY creative-directo
 Set `CD_BACKEND=scripted` to run with a deterministic offline model (no
 key), which is what CI uses for the container smoke test.
 
+## Retrieval
+
+Four retrievers sit behind one interface (`src/retrievers.py`); pick one
+with `CD_RETRIEVER=tfidf|bm25|dense|hybrid` (default `tfidf`):
+
+- **tfidf**: the original from-scratch TF-IDF with cosine similarity
+- **bm25**: Okapi BM25, also from scratch
+- **dense**: `all-MiniLM-L6-v2` sentence embeddings in a FAISS index
+- **hybrid**: reciprocal rank fusion of bm25 and dense
+
+`python -m evals.retrieval_ab` scores them on 30 hand-labelled queries over
+the 27-chunk knowledge base. Half the queries share words with the right
+chunk (lexical), and half say the same thing in other words (paraphrase).
+
+| Retriever | recall@4 | hit@1 | MRR | recall@4 lexical | recall@4 paraphrase |
+| --- | --- | --- | --- | --- | --- |
+| tfidf | 0.82 | 0.70 | 0.76 | 1.00 | 0.63 |
+| bm25 | 0.82 | 0.73 | 0.77 | 1.00 | 0.63 |
+| dense | **0.93** | **0.77** | **0.86** | 1.00 | **0.87** |
+| hybrid | 0.87 | 0.73 | 0.81 | 1.00 | 0.73 |
+
+All four are perfect on lexical queries. The difference is paraphrase:
+word-overlap retrievers miss about a third ("career network" never matches
+"LinkedIn"), and dense embeddings lift paraphrase recall@4 from 0.63 to 0.87.
+Hybrid lands in between: on a corpus this small, fusing in BM25's ranking
+mostly adds its misses. The dense and hybrid rows come from the
+`retrieval-ab` CI job. With 27 chunks and 30 queries this is a sanity check
+of the method, not a benchmark; the next step is a larger corpus, where
+hybrid usually earns its place.
+
 ## CI
 
 Every push and pull request runs, in GitHub Actions: `ruff`, the unit and
@@ -175,8 +205,6 @@ the draft is grounded. Both limits are addressed in the v2 eval work.
 
 ## Future work
 
-- Swap TF-IDF for sentence-transformer embeddings behind the same
-  `top_k` interface
 - Online loop: feed real engagement metrics back into planner context
 - A/B prompt versions (`planner_v2`) compared on the golden set
 - Parallel candidate generation with critic-as-selector
