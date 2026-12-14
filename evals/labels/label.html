@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label drafts · creative-director</title>
+<style>
+  :root { --ink:#1d1d1f; --muted:#6e6e73; --line:#d9d9de; --accent:#2d5bd7; --bg:#fafafa; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .muted { color: var(--muted); }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:20px; margin-top:16px; }
+  .brief { display:grid; grid-template-columns: 90px 1fr; gap:4px 12px; font-size:14px; }
+  .brief dt { color:var(--muted); }
+  .brief dd { margin:0; }
+  .headline { font-size:18px; font-weight:600; margin:16px 0 8px; }
+  .body { white-space: pre-wrap; }
+  .tags { color: var(--accent); margin-top:8px; }
+  .dim { margin-top:16px; }
+  .dim label { display:block; font-weight:600; }
+  .dim .hint { font-size:13px; color:var(--muted); }
+  .scale { display:flex; gap:6px; margin-top:6px; }
+  .scale button, .verdict button { min-width:44px; padding:8px 12px; border:1px solid var(--line); background:#fff;
+    border-radius:8px; font:inherit; cursor:pointer; }
+  .scale button[aria-pressed="true"], .verdict button[aria-pressed="true"] { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .verdict { display:flex; gap:8px; margin-top:6px; align-items:center; }
+  textarea { width:100%; min-height:56px; margin-top:6px; font:inherit; padding:8px; border:1px solid var(--line); border-radius:8px; }
+  nav { display:flex; justify-content:space-between; align-items:center; margin-top:20px; gap:8px; flex-wrap:wrap; }
+  nav button, .primary { padding:10px 16px; border-radius:8px; border:1px solid var(--line); background:#fff; font:inherit; cursor:pointer; }
+  .primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .progress { height:6px; background:var(--line); border-radius:3px; margin-top:12px; overflow:hidden; }
+  .progress div { height:100%; background:var(--accent); width:0; }
+  .hidden { display:none; }
+  kbd { border:1px solid var(--line); border-radius:4px; padding:0 4px; font-size:12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Label drafts for judge agreement</h1>
+  <p class="muted">Open <code>to_label.csv</code> (from the <b>Judge agreement</b> workflow, step <i>export</i>).
+    Score each draft yourself. The critic's scores are not in the file, so you label blind.
+    Progress is saved in this browser. When you're done, download <code>labels.csv</code> and commit it to
+    <code>evals/labels/labels.csv</code>.</p>
+  <input type="file" id="file" accept=".csv,text/csv">
+
+  <section id="work" class="hidden">
+    <div class="progress"><div id="bar"></div></div>
+    <p class="muted" id="pos"></p>
+    <div class="card">
+      <dl class="brief" id="brief"></dl>
+      <div class="headline" id="headline"></div>
+      <div class="body" id="body"></div>
+      <div class="tags" id="tags"></div>
+    </div>
+    <div class="card" id="form"></div>
+    <nav>
+      <button id="prev">← Previous</button>
+      <span class="muted">Keys: <kbd>1</kbd>–<kbd>5</kbd> score the next empty dimension, <kbd>→</kbd> next</span>
+      <button id="next">Next →</button>
+    </nav>
+    <nav>
+      <span class="muted" id="done"></span>
+      <button class="primary" id="download">Download labels.csv</button>
+    </nav>
+  </section>
+</main>
+<script>
+const DIMS = [
+  ["relevance", "Relevance", "Does the draft serve the brief's topic and goal?"],
+  ["hook_strength", "Hook strength", "Would the first line stop a scrolling reader?"],
+  ["audience_fit", "Audience fit", "Voice, references and framing right for this audience on this platform?"],
+  ["groundedness", "Groundedness", "Consistent with sound platform advice? Penalise invented or contradicted claims."],
+];
+let header = [], rows = [], i = 0, key = "";
+
+function parseCSV(text) {
+  const out = []; let row = [], field = "", q = false;
+  for (let k = 0; k < text.length; k++) {
+    const c = text[k];
+    if (q) {
+      if (c === '"') { if (text[k + 1] === '"') { field += '"'; k++; } else q = false; }
+      else field += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(field); field = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[k + 1] === "\n") k++;
+      row.push(field); field = ""; if (row.some(v => v !== "")) out.push(row); row = [];
+    } else field += c;
+  }
+  if (field !== "" || row.length) { row.push(field); out.push(row); }
+  return out;
+}
+const esc = v => /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+const save = () => localStorage.setItem(key, JSON.stringify(rows));
+const text = (id, v) => { document.getElementById(id).textContent = v; };
+
+document.getElementById("file").addEventListener("change", async e => {
+  const data = parseCSV(await e.target.files[0].text());
+  header = data[0];
+  rows = data.slice(1).map(r => Object.fromEntries(header.map((h, k) => [h, r[k] ?? ""])));
+  key = "cd-labels:" + rows.map(r => r.id).join("|");
+  const saved = localStorage.getItem(key);
+  if (saved) rows = JSON.parse(saved);
+  i = Math.max(0, rows.findIndex(r => !r.human_verdict));
+  document.getElementById("work").classList.remove("hidden");
+  render();
+});
+
+function suggestVerdict(r) {
+  const s = DIMS.map(([d]) => Number(r["human_" + d]));
+  if (s.some(x => !x)) return "";
+  const mean = s.reduce((a, b) => a + b, 0) / s.length;
+  return s.every(x => x >= 3) && mean >= 3.5 ? "pass" : "revise";
+}
+
+function render() {
+  const r = rows[i];
+  const done = rows.filter(x => x.human_verdict).length;
+  text("pos", `Draft ${i + 1} of ${rows.length} · ${r.id}`);
+  text("done", `${done} of ${rows.length} labelled`);
+  document.getElementById("bar").style.width = (100 * done / rows.length) + "%";
+  document.getElementById("brief").innerHTML = "";
+  for (const [k, label] of [["platform", "Platform"], ["topic", "Topic"], ["audience", "Audience"], ["goal", "Goal"]]) {
+    const dt = document.createElement("dt"); dt.textContent = label;
+    const dd = document.createElement("dd"); dd.textContent = r[k];
+    document.getElementById("brief").append(dt, dd);
+  }
+  text("headline", r.headline); text("body", r.body); text("tags", r.hashtags);
+
+  const form = document.getElementById("form"); form.innerHTML = "";
+  for (const [d, label, hint] of DIMS) {
+    const wrap = document.createElement("div"); wrap.className = "dim";
+    wrap.innerHTML = `<label>${label}</label><div class="hint">${hint}</div>`;
+    const scale = document.createElement("div"); scale.className = "scale";
+    for (let v = 1; v <= 5; v++) {
+      const b = document.createElement("button"); b.textContent = v;
+      b.setAttribute("aria-pressed", String(r["human_" + d] === String(v)));
+      b.onclick = () => setScore(d, v);
+      scale.append(b);
+    }
+    wrap.append(scale); form.append(wrap);
+  }
+  const vwrap = document.createElement("div"); vwrap.className = "dim";
+  const suggested = suggestVerdict(r);
+  vwrap.innerHTML = `<label>Verdict</label><div class="hint">Pass only if every score is at least 3 and the mean is at least 3.5` +
+    (suggested ? ` (your scores say <b>${suggested}</b>)` : "") + `.</div>`;
+  const v = document.createElement("div"); v.className = "verdict";
+  for (const opt of ["pass", "revise"]) {
+    const b = document.createElement("button"); b.textContent = opt;
+    b.setAttribute("aria-pressed", String(r.human_verdict === opt));
+    b.onclick = () => { r.human_verdict = opt; save(); render(); };
+    v.append(b);
+  }
+  vwrap.append(v);
+  const notes = document.createElement("textarea"); notes.placeholder = "Notes (optional)";
+  notes.value = r.notes || ""; notes.oninput = () => { r.notes = notes.value; save(); };
+  vwrap.append(notes); form.append(vwrap);
+}
+
+function setScore(d, v) {
+  const r = rows[i]; r["human_" + d] = String(v);
+  if (!r.human_verdict || r._auto) { r.human_verdict = suggestVerdict(r); r._auto = true; }
+  save(); render();
+}
+document.getElementById("prev").onclick = () => { if (i > 0) { i--; render(); } };
+document.getElementById("next").onclick = () => { if (i < rows.length - 1) { i++; render(); } };
+document.addEventListener("keydown", e => {
+  if (!rows.length || e.target.tagName === "TEXTAREA") return;
+  if (e.key === "ArrowRight") document.getElementById("next").click();
+  if (e.key === "ArrowLeft") document.getElementById("prev").click();
+  if (/^[1-5]$/.test(e.key)) {
+    const d = DIMS.map(x => x[0]).find(d => !rows[i]["human_" + d]);
+    if (d) setScore(d, Number(e.key));
+  }
+});
+document.getElementById("download").onclick = () => {
+  const missing = rows.filter(r => !r.human_verdict).length;
+  if (missing && !confirm(`${missing} drafts have no verdict and will be skipped by the scorer. Download anyway?`)) return;
+  const lines = [header.join(",")].concat(rows.map(r => header.map(h => esc(r[h] ?? "")).join(",")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
+  a.download = "labels.csv"; a.click();
+};
+</script>
+</body>
+</html>

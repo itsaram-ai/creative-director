@@ -16,3 +16,19 @@ enough for a first kappa; label in one sitting so the bar stays the same.
 
 Then run `python -m evals.judge_agreement score`. Commit `labels.csv` so the
 result can be reproduced.
+
+## Easier route: no local setup
+
+1. Add the `ANTHROPIC_API_KEY` repo secret (Settings, Secrets and variables,
+   Actions).
+2. Actions tab, "Judge agreement", Run workflow, step `export`. Download the
+   `to_label` artifact when it finishes.
+3. Open `evals/labels/label.html` in a browser (double-click the file), load
+   `to_label.csv`, and score each draft with the buttons or keys 1-5. Progress
+   is saved in the browser. Click "Download labels.csv" at the end.
+4. Commit the file as `evals/labels/labels.csv`, then run the workflow again
+   with step `score`. Kappa and the bias probes appear in the run summary.
+
+The page never shows the critic's scores, so the labels stay blind. The
+labels have to be your own judgment: if someone (or a model) fills them in
+for you, the kappa measures nothing.
