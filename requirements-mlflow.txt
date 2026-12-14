@@ -1,0 +1,4 @@
+# Optional: experiment tracking for eval runs (python -m evals.run_evals --mlflow)
+mlflow-skinny>=3.0
+sqlalchemy>=2.0
+alembic>=1.13

@@ -21,7 +21,7 @@ def main() -> None:
     parser.add_argument("--topic", required=True)
     parser.add_argument("--audience", required=True)
     parser.add_argument("--platform", required=True,
-                        choices=["tiktok", "linkedin"])
+                        choices=["tiktok", "linkedin", "instagram", "x"])
     parser.add_argument("--goal", required=True)
     parser.add_argument("--model", default=None,
                         help="override model id (optional)")

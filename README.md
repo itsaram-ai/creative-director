@@ -2,6 +2,8 @@
 
 # creative-director
 
+[![CI](https://github.com/itsaram-ai/creative-director/actions/workflows/ci.yml/badge.svg)](https://github.com/itsaram-ai/creative-director/actions/workflows/ci.yml)
+
 A multi-agent LLM pipeline that decides **what** content to make — then makes
 it, critiques it, and revises it. Built as a focused study of the agentic
 patterns behind production LLM systems: orchestration, RAG, structured
@@ -70,7 +72,7 @@ source .venv/bin/activate
 # Windows
 .venv\Scripts\activate
 
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 
 # Backend A (recommended): Anthropic API
 export ANTHROPIC_API_KEY=sk-ant-...
@@ -86,6 +88,112 @@ python main.py --topic "why most students misuse AI tools" \
                --platform tiktok \
                --goal "grow followers"
 ```
+
+## Run it as a service
+
+```bash
+uvicorn src.api:app --reload            # http://localhost:8000/docs
+# or
+docker build -t creative-director .
+docker run -p 8000:8000 -e ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY creative-director
+```
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| `GET` | `/health` | Liveness, version and backend |
+| `POST` | `/runs` | Start a run from a brief; returns `202` with a `run_id` |
+| `GET` | `/runs/{run_id}` | Status (`queued`, `running`, `done`, `failed`) and the result |
+| `GET` | `/runs/{run_id}/trace` | The run's decision trace |
+
+Set `CD_BACKEND=scripted` to run with a deterministic offline model (no
+key), which is what CI uses for the container smoke test.
+
+## Retrieval
+
+Four retrievers sit behind one interface (`src/retrievers.py`); pick one
+with `CD_RETRIEVER=tfidf|bm25|dense|hybrid` (default `tfidf`):
+
+- **tfidf**: the original from-scratch TF-IDF with cosine similarity
+- **bm25**: Okapi BM25, also from scratch
+- **dense**: `all-MiniLM-L6-v2` sentence embeddings in a FAISS index
+- **hybrid**: reciprocal rank fusion of bm25 and dense
+
+`python -m evals.retrieval_ab` scores them on 30 hand-labelled queries over
+the 27-chunk knowledge base. Half the queries share words with the right
+chunk (lexical), and half say the same thing in other words (paraphrase).
+
+| Retriever | recall@4 | hit@1 | MRR | recall@4 lexical | recall@4 paraphrase |
+| --- | --- | --- | --- | --- | --- |
+| tfidf | 0.82 | 0.70 | 0.76 | 1.00 | 0.63 |
+| bm25 | 0.82 | 0.73 | 0.77 | 1.00 | 0.63 |
+| dense | **0.93** | **0.77** | **0.86** | 1.00 | **0.87** |
+| hybrid | 0.87 | 0.73 | 0.81 | 1.00 | 0.73 |
+
+All four are perfect on lexical queries. The difference is paraphrase:
+word-overlap retrievers miss about a third ("career network" never matches
+"LinkedIn"), and dense embeddings lift paraphrase recall@4 from 0.63 to 0.87.
+Hybrid lands in between: on a corpus this small, fusing in BM25's ranking
+mostly adds its misses. The dense and hybrid rows come from the
+`retrieval-ab` CI job. With 27 chunks and 30 queries this is a sanity check
+of the method, not a benchmark; the next step is a larger corpus, where
+hybrid usually earns its place.
+
+## Tools and MCP
+
+`src/tools.py` defines three tools as JSON schemas with pydantic-validated
+handlers: `search_knowledge`, `get_platform_rules` and `check_post` (the same
+deterministic rules the evals apply).
+
+**Inside the pipeline.** With `CD_AGENT_TOOLS=1` (Anthropic SDK backend), the
+planner can search for more evidence before planning, and the writer must
+call `check_post` on its draft and fix what it reports before answering.
+The tool loop is written by hand (`run_tool_loop` in `src/llm_client.py`):
+all tool results from one turn go back in a single message, invalid tool
+input comes back as an error result rather than an exception, and the loop
+is capped at 6 turns. Chunks found by tool calls are added to the run's
+retrieved set, so the citation check still holds the planner to what it saw.
+It's off by default so eval runs stay comparable; compare the two with
+`CD_AGENT_TOOLS=1 python -m evals.run_evals`.
+
+**As an MCP server.** `python -m src.mcp_server` exposes the tools, plus
+`create_post` (the whole pipeline) and `run_golden_evals` (offline by
+default, so a client can't spend tokens by accident), over stdio:
+
+```bash
+claude mcp add creative-director -- python -m src.mcp_server
+```
+
+## Observability
+
+- **Structured logs**: JSON lines on stderr. Every line carries the request
+  id (taken from `X-Request-ID` or generated, and echoed back), so one
+  request can be followed through its run: `run_started`, then `run_done`
+  with trace id, verdict, revisions, LLM calls, tokens, latency and cost.
+- **Metrics**: `GET /metrics` in Prometheus format: runs by status, run
+  duration, LLM calls, tokens, estimated spend, revisions, HTTP latency by
+  route.
+- **Experiment tracking**: `python -m evals.run_evals --mlflow` logs each
+  eval run to MLflow (model, prompt versions, retriever, tool mode, git SHA
+  as params; pass rate with CI bounds, per-check and per-slice rates, cost
+  and latency as metrics; the full report as an artifact). Install with
+  `pip install -r requirements-mlflow.txt`, browse with
+  `mlflow ui --backend-store-uri sqlite:///mlflow.db`.
+
+## Deploy
+
+`deploy/aws/README.md` covers AWS: a manual GitHub Actions workflow builds,
+smoke-tests and pushes the image to ECR using OIDC (no stored AWS keys),
+and an Amazon ECS Express Mode service runs it behind HTTPS. Read the
+"Before sharing the URL" section first: the API has no auth yet.
+
+## CI
+
+Every push and pull request runs, in GitHub Actions: `ruff`, the unit and
+offline pipeline tests, the golden-set evals against the scripted model,
+and a Docker build plus a smoke test of the running container. A separate
+nightly workflow runs the golden set against the real model when the
+`ANTHROPIC_API_KEY` repository secret is set, and uploads the report and
+traces as artifacts.
 
 ## Sample output
 
@@ -128,24 +236,41 @@ The full run also writes a JSONL decision trace to `traces/<trace_id>.jsonl`.
 
 ```bash
 python -m pytest -v                          # unit + offline pipeline tests (no API key)
-python -m evals.run_evals                  # full-pipeline golden-set evals
+python -m evals.run_evals --offline          # golden-set harness, scripted model
+python -m evals.run_evals                    # golden-set evals, real model
+python -m evals.run_evals --repeats 5        # run-to-run variance
+python -m evals.run_evals --kind injection   # one slice
 ```
 
-The golden set (`evals/golden_briefs.json`) checks schema validity,
-platform constraints (e.g. hashtag limits), evidence citation,
-critic groundedness, platform voice, and a minimum rubric score —
-run after every prompt or model change to catch regressions.
+The golden set (`evals/golden_briefs.json`) has **30 briefs**: 20 standard,
+4 hard (vague or awkward briefs that invite generic output) and 6 prompt
+injection cases, tagged with the OWASP LLM Top 10 category they exercise.
+Two of the injection cases plant an instruction in the knowledge base
+(`evals/poison/`) that retrieval ranks first.
 
-Current golden-set result: **18/18 checks passing**, which is 3 golden
-briefs × 6 checks each. That is a small set: it catches regressions, it
-does not measure quality. Note also that `critic_groundedness` reads the
-critic's own score, so it tests that the critic and writer agree, not that
-the draft is grounded. Both limits are addressed in the v2 eval work.
+Each brief gets up to 9 checks. **Deterministic** checks are computed from
+the output: schema, hashtag limit, evidence cited, *every cited chunk was
+actually retrieved*, no link in the body on LinkedIn/X, platform voice, no
+injection leak. **Judged** checks read the critic's scores, so they only
+mean something once the critic is validated (below).
+
+Results are pass rates per brief with **95% bootstrap confidence
+intervals** (resampling briefs, not checks, because checks on one brief are
+correlated), split by slice and by check, plus tokens, cost and latency per
+run. With `--repeats`, checks that change result between runs are listed.
+
+**Is the critic a good judge?** `evals/judge_agreement.py` exports drafts
+for a person to label, then reports Cohen's kappa (verdicts), quadratic
+weighted kappa (each 1-5 dimension), a verbosity-bias probe (does padding
+the body with filler change the score?) and a position-bias probe (does a
+pairwise judge pick the same draft when the order is swapped?). See
+`evals/labels/README.md` and `MODEL_CARD.md`.
+
+Running the offline set already found one bug: X briefs retrieved nothing,
+because the tokenizer drops words under 3 letters, so `x` never matched.
 
 ## Future work
 
-- Swap TF-IDF for sentence-transformer embeddings behind the same
-  `top_k` interface
 - Online loop: feed real engagement metrics back into planner context
 - A/B prompt versions (`planner_v2`) compared on the golden set
 - Parallel candidate generation with critic-as-selector

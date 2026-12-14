@@ -3,8 +3,8 @@ import json
 from src import agents
 from src.orchestrator import MAX_REVISIONS, run_pipeline
 from src.schemas import Brief
+from src.scripted_llm import ScriptedClient
 from src.tracing import TRACES_DIR
-from tests.fakes import ScriptedClient
 
 BRIEF = Brief(topic="why students misuse AI tools", audience="university students",
               platform="tiktok", goal="grow followers")

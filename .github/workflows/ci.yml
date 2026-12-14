@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt -r requirements-mlflow.txt
+      - name: Lint
+        run: ruff check .
+      - name: Unit and offline pipeline tests
+        env:
+          MLFLOW_DISABLE_TELEMETRY: "true"
+        run: pytest -q
+      - name: Golden-set evals (offline, scripted model)
+        run: python -m evals.run_evals --offline --report eval-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report-offline
+          path: eval-report.json
+
+  retrieval-ab:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: |
+          pip install -r requirements-dev.txt -r requirements-retrieval.txt \
+            --extra-index-url https://download.pytorch.org/whl/cpu
+      - name: A/B retrievers on the labelled query set
+        run: python -m evals.retrieval_ab --json retrieval-ab.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: retrieval-ab
+          path: retrieval-ab.json
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t creative-director:ci .
+      - name: Smoke test the container
+        run: |
+          docker run -d --name cd -p 8000:8000 -e CD_BACKEND=scripted creative-director:ci
+          for i in $(seq 1 20); do curl -fs localhost:8000/health && break; sleep 1; done
+          run_id=$(curl -fs -X POST localhost:8000/runs -H 'content-type: application/json' \
+            -d '{"topic":"ci smoke","audience":"engineers","platform":"linkedin","goal":"test"}' \
+            | python -c 'import sys,json; print(json.load(sys.stdin)["run_id"])')
+          for i in $(seq 1 20); do
+            status=$(curl -fs localhost:8000/runs/$run_id | python -c 'import sys,json; print(json.load(sys.stdin)["status"])')
+            [ "$status" = done ] && break; sleep 1
+          done
+          echo "run status: $status"; test "$status" = done

@@ -23,7 +23,7 @@ T = TypeVar("T", bound=BaseModel)
 # version that was not actually loaded.
 PROMPT_VERSIONS = {
     "planner": "planner_v1",
-    "writer": "writer_v2",
+    "writer": "writer_v3",
     "critic": "critic_v1",
 }
 
@@ -49,6 +49,8 @@ def generate_structured(
     user_prompt: str,
     schema: type[T],
     max_attempts: int = 3,
+    tools: list[dict] | None = None,
+    toolbox=None,
 ) -> T:
     """Call the LLM and validate its JSON output against a pydantic schema.
 
@@ -56,8 +58,13 @@ def generate_structured(
     model and it retries - the simplest reliable structured-generation loop.
     """
     feedback = ""
+    use_tools = bool(tools) and hasattr(client, "complete_with_tools")
     for _ in range(max_attempts):
-        response = client.complete(system_prompt, user_prompt + feedback)
+        if use_tools:
+            response = client.complete_with_tools(system_prompt, user_prompt + feedback,
+                                                  tools, toolbox)
+        else:
+            response = client.complete(system_prompt, user_prompt + feedback)
         raw = _strip_code_fences(response.text)
         try:
             return schema.model_validate(json.loads(raw))
@@ -78,14 +85,27 @@ def _strip_code_fences(text: str) -> str:
     return text.strip()
 
 
-def run_planner(client: LLMClient, brief: Brief, chunks) -> Plan:
+TOOLS_ADDENDUM = {
+    "planner": "\n\nTOOLS: you may call search_knowledge to look for more evidence "
+               "and get_platform_rules for the platform's limits before answering. "
+               "Cite only chunk_ids you were shown. Your final reply must be the JSON.",
+    "writer": "\n\nTOOLS: before your final answer, call check_post on your draft and "
+              "fix every problem it reports. Your final reply must be the JSON.",
+}
+
+
+def run_planner(client: LLMClient, brief: Brief, chunks, toolbox=None) -> Plan:
     """Create a grounded content plan from a brief and retrieved chunks."""
     system_prompt = load_prompt(PROMPT_VERSIONS["planner"])
+    if toolbox is not None:
+        system_prompt += TOOLS_ADDENDUM["planner"]
     user_prompt = (
         f"BRIEF:\n{json.dumps(brief.model_dump(), indent=2)}\n\n"
         f"RETRIEVED KNOWLEDGE:\n{format_evidence(chunks)}\n"
     )
-    return generate_structured(client, system_prompt, user_prompt, Plan)
+    tools = toolbox.definitions(["search_knowledge", "get_platform_rules"]) if toolbox else None
+    return generate_structured(client, system_prompt, user_prompt, Plan,
+                               tools=tools, toolbox=toolbox)
 
 
 def run_writer(
@@ -93,16 +113,21 @@ def run_writer(
     brief: Brief,
     plan: Plan,
     feedback: str | None = None,
+    toolbox=None,
 ) -> Draft:
     """Execute a plan, optionally incorporating revision feedback."""
     system_prompt = load_prompt(PROMPT_VERSIONS["writer"])
+    if toolbox is not None:
+        system_prompt += TOOLS_ADDENDUM["writer"]
     user_prompt = (
         f"BRIEF:\n{json.dumps(brief.model_dump(), indent=2)}\n\n"
         f"PLAN:\n{json.dumps(plan.model_dump(), indent=2)}\n"
     )
     if feedback is not None:
         user_prompt += f"\nREVISION NOTES FROM CRITIC:\n{feedback}\n"
-    return generate_structured(client, system_prompt, user_prompt, Draft)
+    tools = toolbox.definitions(["check_post", "get_platform_rules"]) if toolbox else None
+    return generate_structured(client, system_prompt, user_prompt, Draft,
+                               tools=tools, toolbox=toolbox)
 
 
 def run_critic(
