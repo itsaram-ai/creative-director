@@ -29,3 +29,11 @@ def test_forced_cli_backend(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     monkeypatch.setattr(llm_client.shutil, "which", lambda _: "/usr/bin/claude")
     assert llm_client.LLMClient().backend == "claude_cli"
+
+
+def test_no_credentials_falls_back_to_scripted(monkeypatch):
+    from src import llm_client
+    monkeypatch.delenv("CD_BACKEND", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(llm_client.shutil, "which", lambda _: None)
+    assert type(llm_client.make_client()).__name__ == "ScriptedClient"

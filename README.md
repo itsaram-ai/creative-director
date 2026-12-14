@@ -74,15 +74,23 @@ source .venv/bin/activate
 
 python -m pip install -r requirements-dev.txt
 
-# Backend A (no extra bill): your Claude subscription through Claude Code.
-# Install Claude Code, run `claude login` once, and leave ANTHROPIC_API_KEY unset.
-# (Set CD_BACKEND=claude_cli to force it even when a key is present.)
-
-# Backend B: Anthropic API key, billed per token
-export ANTHROPIC_API_KEY=sk-ant-...
+# That's it: with no credentials it runs on the scripted offline model
+# (canned output, with a warning). For real model calls, see below.
 ```
 
-### Which credential to use where
+### Real-model runs (optional)
+
+Nothing here is required: tests, offline evals and CI run without any
+credentials. To get real model output, pick one:
+
+- **Your Claude subscription, locally (no extra bill):** install Claude
+  Code, run `claude login` once, leave `ANTHROPIC_API_KEY` unset. Set
+  `CD_BACKEND=claude_cli` to force it even when a key is present.
+- **Your Claude subscription, in GitHub Actions:** run `claude setup-token`
+  and save the output as the repository secret `CLAUDE_CODE_OAUTH_TOKEN`.
+  The "Live evals" (weekly) and "Judge agreement" workflows then use it.
+- **An API key (billed per token):** `export ANTHROPIC_API_KEY=sk-ant-...`,
+  or the same name as a repository secret.
 
 | Where | Credential | Why |
 |---|---|---|
@@ -284,6 +292,12 @@ weighted kappa (each 1-5 dimension), a verbosity-bias probe (does padding
 the body with filler change the score?) and a position-bias probe (does a
 pairwise judge pick the same draft when the order is swapped?). See
 `evals/labels/README.md` and `MODEL_CARD.md`.
+
+**Status of the numbers.** Every eval result in this repo so far comes
+from the scripted stand-in model (`--offline`), which checks the harness,
+pipeline plumbing and deterministic rules, not model quality. No real-model
+run or human-labelled judge kappa has been published yet; the commands
+above produce them once a credential is set (see "Real-model runs").
 
 Running the offline set already found one bug: X briefs retrieved nothing,
 because the tokenizer drops words under 3 letters, so `x` never matched.

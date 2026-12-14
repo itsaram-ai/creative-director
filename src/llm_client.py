@@ -201,4 +201,15 @@ def make_client(model: str | None = None):
     if os.environ.get("CD_BACKEND", "").lower() == "scripted":
         from .scripted_llm import ScriptedClient
         return ScriptedClient()
+    if (not os.environ.get("ANTHROPIC_API_KEY") and not shutil.which("claude")
+            and os.environ.get("CD_BACKEND", "").lower() != "claude_cli"):
+        # No credentials at all: run anyway on the scripted stand-in, and say
+        # so loudly, so a fresh clone works out of the box. Its output is
+        # canned and says nothing about model quality.
+        import logging
+        logging.getLogger(__name__).warning(
+            "No ANTHROPIC_API_KEY and no Claude Code CLI found: using the scripted "
+            "offline model (canned output). See README, 'Real-model runs'.")
+        from .scripted_llm import ScriptedClient
+        return ScriptedClient()
     return LLMClient(model) if model else LLMClient()
