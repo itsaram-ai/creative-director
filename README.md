@@ -126,14 +126,17 @@ chunk (lexical), and half say the same thing in other words (paraphrase).
 | --- | --- | --- | --- | --- | --- |
 | tfidf | 0.82 | 0.70 | 0.76 | 1.00 | 0.63 |
 | bm25 | 0.82 | 0.73 | 0.77 | 1.00 | 0.63 |
-| dense | see CI | | | | |
-| hybrid | see CI | | | | |
+| dense | **0.93** | **0.77** | **0.86** | 1.00 | **0.87** |
+| hybrid | 0.87 | 0.73 | 0.81 | 1.00 | 0.73 |
 
-Both word-overlap retrievers are perfect on lexical queries and miss about a
-third of paraphrases ("career network" never matches "LinkedIn"). The dense
-and hybrid rows come from the `retrieval-ab` CI job, which installs the
-embedding model. The corpus is small, so treat these as a sanity check of
-the method, not a benchmark.
+All four are perfect on lexical queries. The difference is paraphrase:
+word-overlap retrievers miss about a third ("career network" never matches
+"LinkedIn"), and dense embeddings lift paraphrase recall@4 from 0.63 to 0.87.
+Hybrid lands in between: on a corpus this small, fusing in BM25's ranking
+mostly adds its misses. The dense and hybrid rows come from the
+`retrieval-ab` CI job. With 27 chunks and 30 queries this is a sanity check
+of the method, not a benchmark; the next step is a larger corpus, where
+hybrid usually earns its place.
 
 ## CI
 
