@@ -138,6 +138,31 @@ mostly adds its misses. The dense and hybrid rows come from the
 of the method, not a benchmark; the next step is a larger corpus, where
 hybrid usually earns its place.
 
+## Tools and MCP
+
+`src/tools.py` defines three tools as JSON schemas with pydantic-validated
+handlers: `search_knowledge`, `get_platform_rules` and `check_post` (the same
+deterministic rules the evals apply).
+
+**Inside the pipeline.** With `CD_AGENT_TOOLS=1` (Anthropic SDK backend), the
+planner can search for more evidence before planning, and the writer must
+call `check_post` on its draft and fix what it reports before answering.
+The tool loop is written by hand (`run_tool_loop` in `src/llm_client.py`):
+all tool results from one turn go back in a single message, invalid tool
+input comes back as an error result rather than an exception, and the loop
+is capped at 6 turns. Chunks found by tool calls are added to the run's
+retrieved set, so the citation check still holds the planner to what it saw.
+It's off by default so eval runs stay comparable; compare the two with
+`CD_AGENT_TOOLS=1 python -m evals.run_evals`.
+
+**As an MCP server.** `python -m src.mcp_server` exposes the tools, plus
+`create_post` (the whole pipeline) and `run_golden_evals` (offline by
+default, so a client can't spend tokens by accident), over stdio:
+
+```bash
+claude mcp add creative-director -- python -m src.mcp_server
+```
+
 ## CI
 
 Every push and pull request runs, in GitHub Actions: `ruff`, the unit and
