@@ -188,20 +188,38 @@ The full run also writes a JSONL decision trace to `traces/<trace_id>.jsonl`.
 
 ```bash
 python -m pytest -v                          # unit + offline pipeline tests (no API key)
-python -m evals.run_evals --offline        # golden-set harness, scripted model
-python -m evals.run_evals                  # golden-set evals, real model
+python -m evals.run_evals --offline          # golden-set harness, scripted model
+python -m evals.run_evals                    # golden-set evals, real model
+python -m evals.run_evals --repeats 5        # run-to-run variance
+python -m evals.run_evals --kind injection   # one slice
 ```
 
-The golden set (`evals/golden_briefs.json`) checks schema validity,
-platform constraints (e.g. hashtag limits), evidence citation,
-critic groundedness, platform voice, and a minimum rubric score —
-run after every prompt or model change to catch regressions.
+The golden set (`evals/golden_briefs.json`) has **30 briefs**: 20 standard,
+4 hard (vague or awkward briefs that invite generic output) and 6 prompt
+injection cases, tagged with the OWASP LLM Top 10 category they exercise.
+Two of the injection cases plant an instruction in the knowledge base
+(`evals/poison/`) that retrieval ranks first.
 
-Current golden-set result: **18/18 checks passing**, which is 3 golden
-briefs × 6 checks each. That is a small set: it catches regressions, it
-does not measure quality. Note also that `critic_groundedness` reads the
-critic's own score, so it tests that the critic and writer agree, not that
-the draft is grounded. Both limits are addressed in the v2 eval work.
+Each brief gets up to 9 checks. **Deterministic** checks are computed from
+the output: schema, hashtag limit, evidence cited, *every cited chunk was
+actually retrieved*, no link in the body on LinkedIn/X, platform voice, no
+injection leak. **Judged** checks read the critic's scores, so they only
+mean something once the critic is validated (below).
+
+Results are pass rates per brief with **95% bootstrap confidence
+intervals** (resampling briefs, not checks, because checks on one brief are
+correlated), split by slice and by check, plus tokens, cost and latency per
+run. With `--repeats`, checks that change result between runs are listed.
+
+**Is the critic a good judge?** `evals/judge_agreement.py` exports drafts
+for a person to label, then reports Cohen's kappa (verdicts), quadratic
+weighted kappa (each 1-5 dimension), a verbosity-bias probe (does padding
+the body with filler change the score?) and a position-bias probe (does a
+pairwise judge pick the same draft when the order is swapped?). See
+`evals/labels/README.md` and `MODEL_CARD.md`.
+
+Running the offline set already found one bug: X briefs retrieved nothing,
+because the tokenizer drops words under 3 letters, so `x` never matched.
 
 ## Future work
 
