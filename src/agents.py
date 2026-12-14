@@ -23,7 +23,7 @@ T = TypeVar("T", bound=BaseModel)
 # version that was not actually loaded.
 PROMPT_VERSIONS = {
     "planner": "planner_v1",
-    "writer": "writer_v2",
+    "writer": "writer_v3",
     "critic": "critic_v1",
 }
 

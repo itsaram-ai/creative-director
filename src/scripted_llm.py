@@ -53,16 +53,33 @@ class ScriptedClient:
             ids = [line[1:-1] for line in user.splitlines()
                    if line.startswith("[") and line.endswith("]")]
             payload = {**PLAN, "retrieved_evidence": ids[:2]}
+        elif role == "pairwise":
+            # Deliberately position-biased: always picks the first draft, so
+            # the offline run shows what the position-bias probe catches.
+            payload = {"winner": "A", "reason": "scripted"}
         elif role == "writer":
             payload = dict(DRAFT)
-            if '"platform": "linkedin"' in user:
-                payload["body"] = ("What I learned the hard way, and what my "
-                                   "next project does differently.")
-                payload["hashtags"] = ["#machinelearning", "#careers"]
-            else:
-                payload["body"] = ("Hook in the first second of the video, then "
-                                   "three quick fixes over a trending sound.")
+            payload.update(_PLATFORM_DRAFTS.get(_platform(user), {}))
         else:
             verdict = self.critic_verdicts.pop(0) if self.critic_verdicts else "pass"
             payload = PASS if verdict == "pass" else REVISE
         return LLMResponse(json.dumps(payload), self.model, self.backend, 0.0)
+
+
+_PLATFORM_DRAFTS = {
+    "tiktok": {"body": "Hook in the first second of the video, then three quick fixes "
+                       "over a trending sound."},
+    "linkedin": {"body": "What I learned the hard way, and what my next project does "
+                         "differently.", "hashtags": ["#machinelearning", "#careers"]},
+    "instagram": {"body": "Slide 1 promises the payoff; each slide after it gives one fix. "
+                          "Save this carousel for exam week."},
+    "x": {"body": "1/ The mistake, in one line. Replies welcome: what would you add?",
+          "hashtags": ["#buildinpublic", "#careers"]},
+}
+
+
+def _platform(user_prompt: str) -> str:
+    for name in _PLATFORM_DRAFTS:
+        if f'"platform": "{name}"' in user_prompt:
+            return name
+    return "tiktok"

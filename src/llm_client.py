@@ -28,6 +28,8 @@ class LLMResponse:
     model: str
     backend: str
     latency_s: float
+    input_tokens: int = 0
+    output_tokens: int = 0
 
 
 class LLMClient:
@@ -56,12 +58,13 @@ class LLMClient:
             try:
                 start = time.perf_counter()
                 if self.backend == "anthropic_sdk":
-                    text = self._complete_sdk(system, user)
+                    text, tokens_in, tokens_out = self._complete_sdk(system, user)
                 else:
-                    text = self._complete_cli(system, user)
+                    text, tokens_in, tokens_out = self._complete_cli(system, user)
                 latency = time.perf_counter() - start
                 return LLMResponse(text=text, model=self.model,
-                                   backend=self.backend, latency_s=latency)
+                                   backend=self.backend, latency_s=latency,
+                                   input_tokens=tokens_in, output_tokens=tokens_out)
             except Exception as err:  # noqa: BLE001 - log-and-retry boundary
                 last_err = err
                 time.sleep(2**attempt)  # 1s, 2s, 4s
@@ -69,18 +72,17 @@ class LLMClient:
 
     # ------------------------------------------------------------------ #
 
-    def _complete_sdk(self, system: str, user: str) -> str:
+    def _complete_sdk(self, system: str, user: str) -> tuple[str, int, int]:
         msg = self._client.messages.create(
             model=self.model,
             max_tokens=MAX_TOKENS,
             system=system,
             messages=[{"role": "user", "content": user}],
         )
-        return "".join(
-            block.text for block in msg.content if block.type == "text"
-        )
+        text = "".join(block.text for block in msg.content if block.type == "text")
+        return text, msg.usage.input_tokens, msg.usage.output_tokens
 
-    def _complete_cli(self, system: str, user: str) -> str:
+    def _complete_cli(self, system: str, user: str) -> tuple[str, int, int]:
         """Shell out to `claude -p` (Claude Code headless mode).
 
         Uses subscription billing - no API key needed. We ask for JSON
@@ -104,9 +106,11 @@ class LLMClient:
         )
         try:
             envelope = json.loads(proc.stdout)
-            return envelope.get("result", proc.stdout)
         except json.JSONDecodeError:
-            return proc.stdout.strip()
+            return proc.stdout.strip(), 0, 0
+        usage = envelope.get("usage") or {}
+        return (envelope.get("result", proc.stdout),
+                int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)))
 
 
 def make_client(model: str | None = None):

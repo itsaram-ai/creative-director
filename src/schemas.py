@@ -65,6 +65,17 @@ class Critique(BaseModel):
                 + self.audience_fit + self.groundedness) / 4
 
 
+class Usage(BaseModel):
+    """What one pipeline run cost."""
+
+    llm_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    llm_latency_s: float = 0.0
+    wall_time_s: float = 0.0
+    cost_usd: float | None = None
+
+
 class PipelineResult(BaseModel):
     """Everything the pipeline produces for one brief."""
 
@@ -74,3 +85,5 @@ class PipelineResult(BaseModel):
     critique: Critique
     revisions: int
     trace_id: str
+    retrieved_ids: list[str] = Field(default_factory=list)
+    usage: Usage = Field(default_factory=Usage)
