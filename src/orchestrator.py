@@ -7,20 +7,30 @@ outcome can be attributed to the upstream choice that caused it.
 
 from __future__ import annotations
 
+import os
 import uuid
+from functools import lru_cache
 
 from . import retrieval
 from .agents import PROMPT_VERSIONS, run_critic, run_planner, run_writer
 from .llm_client import LLMClient, make_client
+from .retrievers import make_retriever
 from .schemas import Brief, PipelineResult
 from .tracing import Tracer
 
 MAX_REVISIONS = 2
 
 
+@lru_cache(maxsize=8)
+def _cached_retriever(name: str, knowledge_dir: str):
+    # Dense retrieval loads a model and embeds the corpus: do it once per process.
+    return make_retriever(name, retrieval.load_chunks(knowledge_dir))
+
+
 def run_pipeline(brief: Brief, knowledge_dir: str = "knowledge",
                  model: str | None = None,
-                 client: LLMClient | None = None) -> PipelineResult:
+                 client: LLMClient | None = None,
+                 retriever: str | None = None) -> PipelineResult:
     """Run one brief end to end. Pass `client` to inject a test double."""
     trace_id = uuid.uuid4().hex[:12]
     tracer = Tracer(trace_id)
@@ -28,10 +38,11 @@ def run_pipeline(brief: Brief, knowledge_dir: str = "knowledge",
         client = make_client(model)
 
     # 1. RAG: ground the planner in the knowledge base
-    chunks_index = retrieval.build_index(retrieval.load_chunks(knowledge_dir))
+    name = (retriever or os.environ.get("CD_RETRIEVER") or "tfidf").lower()
+    searcher = _cached_retriever(name, str(knowledge_dir))
     query = f"{brief.topic} {brief.audience} {brief.platform}"
-    retrieved = retrieval.top_k(chunks_index, query, k=4)
-    tracer.log("retrieval", input=query,
+    retrieved = searcher.search(query, k=4)
+    tracer.log("retrieval", input={"query": query, "retriever": searcher.name},
                output=[(c.id, round(s, 4)) for c, s in retrieved])
     chunks = [c for c, _ in retrieved]
 
