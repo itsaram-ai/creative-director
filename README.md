@@ -163,6 +163,29 @@ default, so a client can't spend tokens by accident), over stdio:
 claude mcp add creative-director -- python -m src.mcp_server
 ```
 
+## Observability
+
+- **Structured logs**: JSON lines on stderr. Every line carries the request
+  id (taken from `X-Request-ID` or generated, and echoed back), so one
+  request can be followed through its run: `run_started`, then `run_done`
+  with trace id, verdict, revisions, LLM calls, tokens, latency and cost.
+- **Metrics**: `GET /metrics` in Prometheus format: runs by status, run
+  duration, LLM calls, tokens, estimated spend, revisions, HTTP latency by
+  route.
+- **Experiment tracking**: `python -m evals.run_evals --mlflow` logs each
+  eval run to MLflow (model, prompt versions, retriever, tool mode, git SHA
+  as params; pass rate with CI bounds, per-check and per-slice rates, cost
+  and latency as metrics; the full report as an artifact). Install with
+  `pip install -r requirements-mlflow.txt`, browse with
+  `mlflow ui --backend-store-uri sqlite:///mlflow.db`.
+
+## Deploy
+
+`deploy/aws/README.md` covers AWS: a manual GitHub Actions workflow builds,
+smoke-tests and pushes the image to ECR using OIDC (no stored AWS keys),
+and an Amazon ECS Express Mode service runs it behind HTTPS. Read the
+"Before sharing the URL" section first: the API has no auth yet.
+
 ## CI
 
 Every push and pull request runs, in GitHub Actions: `ruff`, the unit and

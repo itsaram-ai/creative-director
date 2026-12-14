@@ -195,6 +195,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kind", choices=["standard", "hard", "injection"], default=None)
     parser.add_argument("--limit", type=int, default=None, help="first N briefs only")
     parser.add_argument("--report", type=Path, default=None, help="write a JSON report here")
+    parser.add_argument("--mlflow", action="store_true",
+                        help="log params, metrics and the report to MLflow")
     args = parser.parse_args(argv)
 
     cases = json.loads(GOLDEN.read_text())
@@ -227,9 +229,13 @@ def main(argv: list[str] | None = None) -> int:
     if step_summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(step_summary, "a", encoding="utf-8") as fh:
             fh.write(table + "\n")
+    report = {"mode": mode, "passed": passed, "total": total,
+              "summary": summary, "checks": rows}
     if args.report:
-        args.report.write_text(json.dumps({"mode": mode, "passed": passed, "total": total,
-                                           "summary": summary, "checks": rows}, indent=2))
+        args.report.write_text(json.dumps(report, indent=2))
+    if args.mlflow:
+        from evals.tracking import log_eval_run
+        print(f"MLflow run: {log_eval_run(report, args)}")
     return 0 if total and passed == total else 1
 
 

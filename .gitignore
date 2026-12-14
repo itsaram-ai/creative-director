@@ -6,3 +6,5 @@ __pycache__/
 traces/
 .env
 .env.*
+mlruns/
+mlflow.db

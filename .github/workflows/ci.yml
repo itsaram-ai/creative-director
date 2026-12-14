@@ -15,10 +15,12 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements*.txt
-      - run: pip install -r requirements-dev.txt
+      - run: pip install -r requirements-dev.txt -r requirements-mlflow.txt
       - name: Lint
         run: ruff check .
       - name: Unit and offline pipeline tests
+        env:
+          MLFLOW_DISABLE_TELEMETRY: "true"
         run: pytest -q
       - name: Golden-set evals (offline, scripted model)
         run: python -m evals.run_evals --offline --report eval-report.json
