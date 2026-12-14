@@ -170,7 +170,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--offline", action="store_true", help="scripted client, no API key")
     parser.add_argument("--repeats", type=int, default=1, help="runs per brief (variance)")
-    parser.add_argument("--kind", choices=["standard", "hard", "injection"], default=None)
+    parser.add_argument("--kind", choices=["standard", "hard", "injection"], nargs="+",
+                        default=None, help="one or more slices")
+    parser.add_argument("--start", type=int, default=0,
+                        help="skip the first N briefs (resume a stopped run)")
     parser.add_argument("--limit", type=int, default=None, help="first N briefs only")
     parser.add_argument("--report", type=Path, default=None, help="write a JSON report here")
     parser.add_argument("--mlflow", action="store_true",
@@ -179,7 +182,8 @@ def main(argv: list[str] | None = None) -> int:
 
     cases = json.loads(GOLDEN.read_text())
     if args.kind:
-        cases = [c for c in cases if c["kind"] == args.kind]
+        cases = [c for c in cases if c["kind"] in args.kind]
+    cases = cases[args.start:]
     cases = cases[: args.limit]
     mode = "offline" if args.offline else "live"
 

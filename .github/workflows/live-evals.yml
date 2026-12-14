@@ -9,6 +9,10 @@ on:
   schedule:
     - cron: "0 3 * * 1"
   workflow_dispatch:
+    inputs:
+      args:
+        description: "extra run_evals arguments, e.g. --start 13 or --kind hard injection"
+        default: ""
 
 jobs:
   evals:
@@ -40,7 +44,9 @@ jobs:
           fi
       - name: Golden-set evals (live)
         if: steps.backend.outputs.ready == 'true'
-        run: python -m evals.run_evals --report eval-report.json
+        env:
+          ARGS: ${{ inputs.args }}
+        run: python -m evals.run_evals --report eval-report.json $ARGS
       - uses: actions/upload-artifact@v4
         if: always() && steps.backend.outputs.ready == 'true'
         with:

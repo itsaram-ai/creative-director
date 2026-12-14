@@ -6,9 +6,9 @@ name: RL best-of-n (live)
 on:
   workflow_dispatch:
     inputs:
-      limit:
-        description: "number of briefs"
-        default: "10"
+      args:
+        description: "rl.compare arguments"
+        default: "--n 1 2 4 --limit 10"
 
 jobs:
   compare:
@@ -33,7 +33,9 @@ jobs:
             exit 1
           fi
       - name: Best-of-n vs single-shot
-        run: python -m rl.compare --n 1 2 4 --limit "${{ inputs.limit }}" --report rl-live.json --dump rollouts.jsonl
+        env:
+          ARGS: ${{ inputs.args }}
+        run: python -m rl.compare $ARGS --report rl-live.json --dump rollouts.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
