@@ -8,17 +8,19 @@ prompt version, which retrieved evidence). Trace IDs are how you join those.
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
 
-TRACES_DIR = Path(__file__).resolve().parent.parent / "traces"
+TRACES_DIR = Path(os.environ.get(
+    "CD_TRACES_DIR", Path(__file__).resolve().parent.parent / "traces"))
 
 
 class Tracer:
     def __init__(self, trace_id: str):
         self.trace_id = trace_id
-        TRACES_DIR.mkdir(exist_ok=True)
+        TRACES_DIR.mkdir(parents=True, exist_ok=True)
         self.path = TRACES_DIR / f"{trace_id}.jsonl"
 
     def log(self, step: str, *, input: Any, output: Any,  # noqa: A002

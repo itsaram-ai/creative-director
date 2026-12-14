@@ -1,4 +1,8 @@
-"""Scripted LLM client for offline tests: no API key, no network."""
+"""Scripted LLM client: deterministic answers with no API key or network.
+
+Used by the offline tests, the offline eval run in CI, and the API when
+CD_BACKEND=scripted (handy for demos and container smoke tests).
+"""
 
 from __future__ import annotations
 
@@ -50,7 +54,14 @@ class ScriptedClient:
                    if line.startswith("[") and line.endswith("]")]
             payload = {**PLAN, "retrieved_evidence": ids[:2]}
         elif role == "writer":
-            payload = DRAFT
+            payload = dict(DRAFT)
+            if '"platform": "linkedin"' in user:
+                payload["body"] = ("What I learned the hard way, and what my "
+                                   "next project does differently.")
+                payload["hashtags"] = ["#machinelearning", "#careers"]
+            else:
+                payload["body"] = ("Hook in the first second of the video, then "
+                                   "three quick fixes over a trending sound.")
         else:
             verdict = self.critic_verdicts.pop(0) if self.critic_verdicts else "pass"
             payload = PASS if verdict == "pass" else REVISE

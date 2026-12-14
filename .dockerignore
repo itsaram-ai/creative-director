@@ -1,0 +1,12 @@
+.git
+.venv
+traces
+__pycache__
+.pytest_cache
+tests
+evals
+*.md
+!prompts/*.md
+!knowledge/*.md
+.env
+.env.*

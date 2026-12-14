@@ -11,7 +11,7 @@ import uuid
 
 from . import retrieval
 from .agents import PROMPT_VERSIONS, run_critic, run_planner, run_writer
-from .llm_client import LLMClient
+from .llm_client import LLMClient, make_client
 from .schemas import Brief, PipelineResult
 from .tracing import Tracer
 
@@ -25,7 +25,7 @@ def run_pipeline(brief: Brief, knowledge_dir: str = "knowledge",
     trace_id = uuid.uuid4().hex[:12]
     tracer = Tracer(trace_id)
     if client is None:
-        client = LLMClient(model) if model else LLMClient()
+        client = make_client(model)
 
     # 1. RAG: ground the planner in the knowledge base
     chunks_index = retrieval.build_index(retrieval.load_chunks(knowledge_dir))

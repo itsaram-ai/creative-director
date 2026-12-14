@@ -2,6 +2,8 @@
 
 # creative-director
 
+[![CI](https://github.com/itsaram-ai/creative-director/actions/workflows/ci.yml/badge.svg)](https://github.com/itsaram-ai/creative-director/actions/workflows/ci.yml)
+
 A multi-agent LLM pipeline that decides **what** content to make — then makes
 it, critiques it, and revises it. Built as a focused study of the agentic
 patterns behind production LLM systems: orchestration, RAG, structured
@@ -70,7 +72,7 @@ source .venv/bin/activate
 # Windows
 .venv\Scripts\activate
 
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 
 # Backend A (recommended): Anthropic API
 export ANTHROPIC_API_KEY=sk-ant-...
@@ -86,6 +88,34 @@ python main.py --topic "why most students misuse AI tools" \
                --platform tiktok \
                --goal "grow followers"
 ```
+
+## Run it as a service
+
+```bash
+uvicorn src.api:app --reload            # http://localhost:8000/docs
+# or
+docker build -t creative-director .
+docker run -p 8000:8000 -e ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY creative-director
+```
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| `GET` | `/health` | Liveness, version and backend |
+| `POST` | `/runs` | Start a run from a brief; returns `202` with a `run_id` |
+| `GET` | `/runs/{run_id}` | Status (`queued`, `running`, `done`, `failed`) and the result |
+| `GET` | `/runs/{run_id}/trace` | The run's decision trace |
+
+Set `CD_BACKEND=scripted` to run with a deterministic offline model (no
+key), which is what CI uses for the container smoke test.
+
+## CI
+
+Every push and pull request runs, in GitHub Actions: `ruff`, the unit and
+offline pipeline tests, the golden-set evals against the scripted model,
+and a Docker build plus a smoke test of the running container. A separate
+nightly workflow runs the golden set against the real model when the
+`ANTHROPIC_API_KEY` repository secret is set, and uploads the report and
+traces as artifacts.
 
 ## Sample output
 
@@ -128,7 +158,8 @@ The full run also writes a JSONL decision trace to `traces/<trace_id>.jsonl`.
 
 ```bash
 python -m pytest -v                          # unit + offline pipeline tests (no API key)
-python -m evals.run_evals                  # full-pipeline golden-set evals
+python -m evals.run_evals --offline        # golden-set harness, scripted model
+python -m evals.run_evals                  # golden-set evals, real model
 ```
 
 The golden set (`evals/golden_briefs.json`) checks schema validity,

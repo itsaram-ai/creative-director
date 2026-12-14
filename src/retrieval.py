@@ -7,11 +7,10 @@ model or external vector database.
 
 from __future__ import annotations
 
+import math
+import string
 from dataclasses import dataclass
 from pathlib import Path
-
-import string
-import math
 
 
 @dataclass
@@ -189,7 +188,7 @@ def top_k(index, query: str, k: int = 4) -> list[tuple[Chunk, float]]:
     
     results = []
     # zip pairs each original chunk with its corresponding TF-IDF vector.
-    for chunk, chunk_vector in zip(index.chunks, index.vectors):
+    for chunk, chunk_vector in zip(index.chunks, index.vectors, strict=True):
         # The dot product measures overlap between weighted query and chunk terms.
         dot_product = sum(
             query_weight * chunk_vector.get(term, 0)
