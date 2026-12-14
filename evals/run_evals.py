@@ -2,11 +2,18 @@
 output properties. This is regression testing for an LLM system - run it
 after every prompt or model change and compare pass rates.
 
-Usage:  python -m evals.run_evals
+Usage:
+  python -m evals.run_evals              # live: real model calls
+  python -m evals.run_evals --offline    # scripted client, no key needed
+
+--offline checks the harness and pipeline plumbing on every push; it says
+nothing about model quality. The live run is the quality signal.
+Exit code is 1 if any check fails, so CI can gate on it.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -15,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.orchestrator import run_pipeline  # noqa: E402
 from src.schemas import Brief, PipelineResult  # noqa: E402
+from src.scripted_llm import ScriptedClient  # noqa: E402
 
 GOLDEN = Path(__file__).resolve().parent / "golden_briefs.json"
 
@@ -59,22 +67,38 @@ def check_case(result: PipelineResult, expect: dict) -> list[tuple[str, bool, st
     return checks
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--offline", action="store_true",
+                        help="use the scripted client (no API key)")
+    parser.add_argument("--report", type=Path, default=None,
+                        help="write a JSON report of every check here")
+    args = parser.parse_args(argv)
+
     cases = json.loads(GOLDEN.read_text())
     total = passed = 0
+    report = []
     for i, case in enumerate(cases, 1):
         brief = Brief.model_validate(case["brief"])
         print(f"\n=== Case {i}: {brief.topic[:60]} [{brief.platform}] ===")
-        result = run_pipeline(brief)
+        client = ScriptedClient() if args.offline else None
+        result = run_pipeline(brief, client=client)
         for name, ok, detail in check_case(result, case["expect"]):
             total += 1
             passed += ok
+            report.append({"case": i, "check": name, "passed": ok,
+                           "detail": detail, "trace_id": result.trace_id})
             print(f"  {'PASS' if ok else 'FAIL'}  {name:20s} {detail}")
         print(f"  trace: traces/{result.trace_id}.jsonl  "
               f"revisions: {result.revisions}")
     print(f"\n{passed}/{total} checks passed "
           f"({passed / total:.0%})" if total else "no cases")
+    if args.report:
+        args.report.write_text(json.dumps(
+            {"mode": "offline" if args.offline else "live",
+             "passed": passed, "total": total, "checks": report}, indent=2))
+    return 0 if total and passed == total else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

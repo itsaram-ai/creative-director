@@ -107,3 +107,13 @@ class LLMClient:
             return envelope.get("result", proc.stdout)
         except json.JSONDecodeError:
             return proc.stdout.strip()
+
+
+def make_client(model: str | None = None):
+    """Pick a backend. CD_BACKEND=scripted gives a deterministic offline
+    client (no key, no network); anything else uses LLMClient's own
+    API-key-then-Claude-Code selection."""
+    if os.environ.get("CD_BACKEND", "").lower() == "scripted":
+        from .scripted_llm import ScriptedClient
+        return ScriptedClient()
+    return LLMClient(model) if model else LLMClient()
