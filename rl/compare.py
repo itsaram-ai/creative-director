@@ -120,14 +120,14 @@ def main(argv=None) -> int:
     p.add_argument("--seeds", type=int, default=None, help="default: 20 offline, 1 live")
     p.add_argument("--offline", action="store_true", help="seeded noisy stand-in model")
     p.add_argument("--fault-rate", type=float, default=0.3)
-    p.add_argument("--kind", choices=["standard", "hard", "injection"], default=None)
+    p.add_argument("--kind", choices=["standard", "hard", "injection"], nargs="+", default=None)
     p.add_argument("--limit", type=int, default=None, help="first N briefs only")
     p.add_argument("--report", type=Path, default=None)
     p.add_argument("--dump", type=Path, default=None, help="write scored samples as JSONL")
     a = p.parse_args(argv)
     seeds = a.seeds or (20 if a.offline else 1)
     report = run(a.n, seeds, a.offline, a.fault_rate,
-                 kinds=(a.kind,) if a.kind else None, limit=a.limit, dump=a.dump)
+                 kinds=tuple(a.kind) if a.kind else None, limit=a.limit, dump=a.dump)
     table = markdown(report)
     print(table)
     if step_summary := os.environ.get("GITHUB_STEP_SUMMARY"):
