@@ -88,7 +88,8 @@ credentials. To get real model output, pick one:
   `CD_BACKEND=claude_cli` to force it even when a key is present.
 - **Your Claude subscription, in GitHub Actions:** run `claude setup-token`
   and save the output as the repository secret `CLAUDE_CODE_OAUTH_TOKEN`.
-  The "Live evals" (weekly) and "Judge agreement" workflows then use it.
+  The "Live evals", "RL best-of-n (live)" and "Judge agreement" workflows
+  (all run by hand from the Actions tab) then use it.
 - **An API key (billed per token):** `export ANTHROPIC_API_KEY=sk-ant-...`,
   or the same name as a repository secret.
 
@@ -217,10 +218,11 @@ and an Amazon ECS Express Mode service runs it behind HTTPS. Read the
 Every push and pull request runs, in GitHub Actions: `ruff`, the unit and
 offline pipeline tests, the golden-set evals against the scripted model,
 and a Docker build plus a smoke test of the running container. A separate
-weekly workflow runs the golden set against the real model, on your Claude
-subscription when the `CLAUDE_CODE_OAUTH_TOKEN` secret is set (or an
-`ANTHROPIC_API_KEY` otherwise), and uploads the report and traces as
-artifacts.
+manual workflow ("Live evals") runs the golden set against the real model,
+on your Claude subscription when the `CLAUDE_CODE_OAUTH_TOKEN` secret is
+set (or an `ANTHROPIC_API_KEY` otherwise), and uploads the report and
+traces as artifacts. It is red only if the run breaks or fewer than 90% of
+checks pass; there is no schedule, so it never spends credit unasked.
 
 ## Sample output
 

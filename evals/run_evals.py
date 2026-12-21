@@ -176,6 +176,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="skip the first N briefs (resume a stopped run)")
     parser.add_argument("--limit", type=int, default=None, help="first N briefs only")
     parser.add_argument("--report", type=Path, default=None, help="write a JSON report here")
+    parser.add_argument("--fail-under", type=float, default=1.0,
+                        help="exit 1 if the check pass rate is below this (default 1.0: any "
+                             "failure). Live runs use a lower bar: one model miss is a result, "
+                             "not a broken build.")
     parser.add_argument("--mlflow", action="store_true",
                         help="log params, metrics and the report to MLflow")
     args = parser.parse_args(argv)
@@ -237,7 +241,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.mlflow:
         from evals.tracking import log_eval_run
         print(f"MLflow run: {log_eval_run(report, args)}")
-    return 0 if total and passed == total else 1
+    if not total or stopped_early:
+        return 1
+    return 0 if passed / total >= args.fail_under else 1
 
 
 if __name__ == "__main__":
