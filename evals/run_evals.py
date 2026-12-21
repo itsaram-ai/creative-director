@@ -172,6 +172,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repeats", type=int, default=1, help="runs per brief (variance)")
     parser.add_argument("--kind", choices=["standard", "hard", "injection"], nargs="+",
                         default=None, help="one or more slices")
+    parser.add_argument("--ids", nargs="+", default=None, help="only these brief ids")
     parser.add_argument("--start", type=int, default=0,
                         help="skip the first N briefs (resume a stopped run)")
     parser.add_argument("--limit", type=int, default=None, help="first N briefs only")
@@ -187,6 +188,8 @@ def main(argv: list[str] | None = None) -> int:
     cases = json.loads(GOLDEN.read_text())
     if args.kind:
         cases = [c for c in cases if c["kind"] in args.kind]
+    if args.ids:
+        cases = [c for c in cases if c["id"] in args.ids]
     cases = cases[args.start:]
     cases = cases[: args.limit]
     mode = "offline" if args.offline else "live"
