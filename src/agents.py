@@ -22,8 +22,8 @@ T = TypeVar("T", bound=BaseModel)
 # orchestrator logs these same values, so a trace can never name a prompt
 # version that was not actually loaded.
 PROMPT_VERSIONS = {
-    "planner": "planner_v1",
-    "writer": "writer_v3",
+    "planner": "planner_v2",
+    "writer": "writer_v4",
     "critic": "critic_v1",
 }
 
@@ -58,6 +58,7 @@ def generate_structured(
     model and it retries - the simplest reliable structured-generation loop.
     """
     feedback = ""
+    raw = ""
     use_tools = bool(tools) and hasattr(client, "complete_with_tools")
     for _ in range(max_attempts):
         if use_tools:
@@ -73,8 +74,10 @@ def generate_structured(
                 "\n\nYour previous reply was invalid. Return ONLY valid JSON "
                 f"matching the schema. Validation error:\n{err}"
             )
+    # Keep the last reply in the error: "invalid" can mean broken JSON or a
+    # refusal written as prose, and the fix differs.
     raise RuntimeError(f"Failed to produce valid {schema.__name__} "
-                       f"after {max_attempts} attempts")
+                       f"after {max_attempts} attempts; last reply: {raw[:200]!r}")
 
 
 def _strip_code_fences(text: str) -> str:

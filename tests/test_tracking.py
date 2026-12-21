@@ -16,4 +16,4 @@ def test_offline_eval_logs_to_mlflow(tmp_path, monkeypatch):
     runs = client.search_runs([exp.experiment_id])
     assert len(runs) == 1
     assert runs[0].data.metrics["pass_rate"] == 1.0
-    assert runs[0].data.params["prompt_writer"] == "writer_v3"
+    assert runs[0].data.params["prompt_writer"] == "writer_v4"
