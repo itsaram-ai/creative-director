@@ -1,13 +1,12 @@
 name: Live evals
 
-# Real model calls: weekly (Monday 03:00 UTC) and on demand.
+# Real model calls, on demand only (no schedule: a schedule spends credit
+# every week for as long as a secret is set, without anyone asking).
 # Uses CLAUDE_CODE_OAUTH_TOKEN (your Claude subscription, via claude -p) if set,
 # otherwise ANTHROPIC_API_KEY. Skips cleanly when neither secret exists.
-# Subscription runs draw on the plan's monthly Agent SDK credit, so this is
-# weekly rather than nightly to leave room for the rest of the month.
+# The job fails only if the run breaks or fewer than 90% of checks pass: a
+# single model miss is an eval result (see the step summary), not a failure.
 on:
-  schedule:
-    - cron: "0 3 * * 1"
   workflow_dispatch:
     inputs:
       args:
@@ -46,7 +45,7 @@ jobs:
         if: steps.backend.outputs.ready == 'true'
         env:
           ARGS: ${{ inputs.args }}
-        run: python -m evals.run_evals --report eval-report.json $ARGS
+        run: python -m evals.run_evals --report eval-report.json --fail-under 0.9 $ARGS
       - uses: actions/upload-artifact@v4
         if: always() && steps.backend.outputs.ready == 'true'
         with:
